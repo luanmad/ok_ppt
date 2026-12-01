@@ -154,7 +154,7 @@
               {{ downloading ? '正在准备下载…' : downloadButtonText }}
             </button>
             <p v-if="detail.downloadMode === 'points'" class="hint">
-              当前积分 <b class="num">{{ detail.pointsBalance ?? auth.user?.points ?? 0 }}</b> · 按文件大小计费，不足 1MB 按 1MB 算
+              当前积分 <b class="num">{{ detail.pointsBalance ?? auth.user?.points ?? 0 }}</b> · 按文件大小计费，费用向上取整到 0.1 积分
             </p>
             <p v-else class="hint">VIP / 超级管理员下载不扣积分</p>
             <p class="hint">下载链接为一次性令牌，5 分钟内有效</p>
@@ -312,7 +312,7 @@ async function download() {
     ElMessage.success(t.pointCost > 0 ? `下载已开始，将扣除 ${t.pointCost} 积分` : '下载已开始');
     detail.value.downloadCount += 1;
     if (t.pointCost > 0) {
-      detail.value.pointsBalance = Math.max(0, (detail.value.pointsBalance ?? 0) - t.pointCost);
+      detail.value.pointsBalance = Math.max(0, Number(((detail.value.pointsBalance ?? 0) - t.pointCost).toFixed(1)));
     }
   } catch (e: any) {
     if (e?.response?.status === 401) {

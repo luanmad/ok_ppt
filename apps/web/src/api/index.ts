@@ -26,6 +26,7 @@ export type SiteInfo = {
     logoLightUrl: string;
     logoDarkUrl: string;
     theme: string;
+    heroBadge: string;
     heroTitle: string;
     heroDesc: string;
     notice: string;

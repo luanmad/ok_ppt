@@ -5,7 +5,7 @@
         <div class="hero-copy">
           <span class="badge">
             <span class="dotpulse"></span>
-            2025 职业生涯规划 · 资料库
+             {{ site.settings?.heroBadge || '2025 职业生涯规划 · 资料库' }}
           </span>
           <h1>
             把一份<span class="accent">好的职业规划</span><br />

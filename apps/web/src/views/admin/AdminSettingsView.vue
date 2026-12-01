@@ -18,6 +18,9 @@
               <el-input v-model="form.siteSubtitle" maxlength="80" />
             </el-form-item>
           </div>
+          <el-form-item label="首屏标签">
+            <el-input v-model="form.heroBadge" maxlength="40" placeholder="如：2025 职业生涯规划 · 资料库" />
+          </el-form-item>
           <el-form-item label="首页主标题">
             <el-input v-model="form.heroTitle" maxlength="60" />
           </el-form-item>
@@ -162,13 +165,13 @@
           </div>
           <div class="quota-item">
             <strong>每多少 MB 消耗 1 积分</strong>
-            <el-input-number v-model="points.mbPerPoint" :min="1" :max="1000" :step="1" />
-            <span>默认 1，即 1MB=1 积分；不足 1MB 按 1MB 向上取整</span>
+            <el-input-number v-model="points.mbPerPoint" :min="0.1" :max="1000" :step="0.1" :precision="1" />
+            <span>支持 1 位小数；默认 1，即 1MB=1 积分，费用按 0.1 积分向上取整</span>
           </div>
           <div class="quota-item">
             <strong>单次下载最低积分</strong>
-            <el-input-number v-model="points.minCost" :min="1" :max="10000" :step="1" />
-            <span>默认 1，避免极小文件不扣积分</span>
+            <el-input-number v-model="points.minCost" :min="0.1" :max="10000" :step="0.1" :precision="1" />
+            <span>支持 1 位小数；默认 0.1，即 0.1MB 最低扣 0.1 积分</span>
           </div>
         </div>
         <div class="save-row">
@@ -328,6 +331,7 @@ const form = reactive<any>({
   logoLightUrl: '/brand/logo-light.png',
   logoDarkUrl: '/brand/logo-dark.png',
   theme: 'navy',
+  heroBadge: '2025 职业生涯规划 · 资料库',
   heroTitle: '',
   heroDesc: '',
   notice: '',
@@ -361,7 +365,7 @@ const points = reactive({
   checkInEnabled: true,
   checkInBonus: 20,
   mbPerPoint: 1,
-  minCost: 1,
+  minCost: 0.1,
 });
 
 const mail = reactive<any>({
@@ -395,6 +399,7 @@ async function load() {
       logoLightUrl: data.logoLightUrl || '/brand/logo-light.png',
       logoDarkUrl: data.logoDarkUrl || '/brand/logo-dark.png',
       theme: data.theme || 'navy',
+      heroBadge: data.heroBadge || '2025 职业生涯规划 · 资料库',
       heroTitle: data.heroTitle || '',
       heroDesc: data.heroDesc || '',
       notice: data.notice || '',

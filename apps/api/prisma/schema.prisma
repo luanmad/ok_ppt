@@ -22,7 +22,7 @@ model User {
   downloadDisabled     Boolean   @default(false) @map("download_disabled")
   downloadDisabledReason String? @map("download_disabled_reason")
   downloadDisabledAt   DateTime? @map("download_disabled_at")
-  points       Int       @default(0)
+  points       Float     @default(0)
   referralCode String?   @unique @map("referral_code")
   invitedBy    Int?      @map("invited_by")
   invitedAt    DateTime? @map("invited_at")
@@ -195,7 +195,7 @@ model DownloadLog {
   id         Int      @id @default(autoincrement())
   userId     Int      @map("user_id")
   materialId Int      @map("material_id")
-  pointCost  Int      @default(0) @map("point_cost")
+  pointCost  Float    @default(0) @map("point_cost")
   ip         String?
   createdAt  DateTime @default(now()) @map("created_at")
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -210,8 +210,8 @@ model PointTransaction {
   id           Int      @id @default(autoincrement())
   userId       Int      @map("user_id")
   type         String // REGISTER_BONUS | INVITE_INVITER | INVITE_INVITEE | DAILY_CHECKIN | DOWNLOAD | ADMIN_ADJUST
-  amount       Int
-  balanceAfter Int      @map("balance_after")
+  amount       Float
+  balanceAfter Float    @map("balance_after")
   refType      String?  @map("ref_type")
   refId        String?  @map("ref_id")
   note         String?

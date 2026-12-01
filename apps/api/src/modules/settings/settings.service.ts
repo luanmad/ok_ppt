@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { toPointAmount } from '../../common/points';
 import { decryptSecret, encryptSecret } from '../../common/secret-crypto';
 import { envBool, envNumber, envString } from '../../config/config';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -13,6 +14,7 @@ export const DEFAULT_SETTINGS = {
   logoDarkUrl: '/brand/logo-dark.png',
   logoHistory: [] as any[],
   theme: 'navy',
+  heroBadge: '2025 职业生涯规划 · 资料库',
   heroTitle: '把你的职业规划，做成一份拿得出手的作品',
   heroDesc: '2,195 份专业职业规划 PPT 范本（含 103 套通用模板），覆盖计算机、临床医学、学前教育等 360+ 专业方向，在线逐页预览、按需下载。',
   notice: '',
@@ -42,7 +44,7 @@ export const DEFAULT_SETTINGS = {
     checkInEnabled: true,
     checkInBonus: 20,
     mbPerPoint: 1,
-    minCost: 1,
+    minCost: 0.1,
   },
   mail: {
     enabled: true,
@@ -171,6 +173,7 @@ export class SettingsService {
       logoLightUrl: all.logoLightUrl,
       logoDarkUrl: all.logoDarkUrl,
       theme: all.theme,
+      heroBadge: all.heroBadge,
       heroTitle: all.heroTitle,
       heroDesc: all.heroDesc,
       notice: all.notice,
@@ -201,8 +204,8 @@ export class SettingsService {
       inviteeBonus: toInt(v.inviteeBonus, 15, 0, 100000),
       checkInEnabled: v.checkInEnabled !== false,
       checkInBonus: toInt(v.checkInBonus, 20, 0, 100000),
-      mbPerPoint: toInt(v.mbPerPoint, 1, 1, 1000),
-      minCost: toInt(v.minCost, 1, 1, 10000),
+      mbPerPoint: toPointAmount(v.mbPerPoint, 1, 0.1, 1000),
+      minCost: toPointAmount(v.minCost, 0.1, 0.1, 10000),
     };
   }
 

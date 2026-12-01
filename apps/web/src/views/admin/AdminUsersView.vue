@@ -196,10 +196,10 @@
         用户 <b>{{ pointsTarget?.email }}</b> 当前积分 <b class="num">{{ pointsTarget?.points ?? 0 }}</b>。
       </p>
       <div class="two">
-        <el-input-number v-model="pointsDelta" :min="-1000000" :max="1000000" :step="10" style="width: 100%" />
+        <el-input-number v-model="pointsDelta" :min="-1000000" :max="1000000" :step="1" :precision="1" style="width: 100%" />
         <el-input v-model="pointsNote" maxlength="200" placeholder="调整原因（写入审计日志）" />
       </div>
-      <p class="dlg-tip" style="margin-top: 10px">正数为增加，负数为扣减；扣减后余额不能为负数。</p>
+      <p class="dlg-tip" style="margin-top: 10px">正数为增加，负数为扣减，支持 1 位小数；扣减后余额不能为负数。</p>
       <template #footer>
         <button class="pill ghost sm" @click="pointsVisible = false">取消</button>
         <button class="pill primary sm" :disabled="adjusting" @click="savePoints">{{ adjusting ? '调整中…' : '确认调整' }}</button>

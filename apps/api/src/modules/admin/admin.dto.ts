@@ -7,6 +7,7 @@ import {
   IsEmail,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Length,
@@ -64,7 +65,7 @@ export class AdminSetPasswordDto {
 }
 
 export class AdminAdjustPointsDto {
-  @Type(() => Number) @IsInt() @Min(-1000000) @Max(1000000) amount: number;
+  @Type(() => Number) @IsNumber({ maxDecimalPlaces: 1 }) @Min(-1000000) @Max(1000000) amount: number;
   @IsOptional() @IsString() @MaxLength(200) note?: string;
 }
 

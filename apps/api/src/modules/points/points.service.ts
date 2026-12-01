@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { beijingParts } from '../../common/beijing-time';
 import { AuthUser } from '../../common/decorators';
+import { formatPoints, roundPoints, toPointAmount } from '../../common/points';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 
@@ -42,16 +43,21 @@ export class PointsService {
       inviteeBonus: toInt(p.inviteeBonus, 15, 0, 100000),
       checkInEnabled: p.checkInEnabled !== false,
       checkInBonus: toInt(p.checkInBonus, 20, 0, 100000),
-      mbPerPoint: toInt(p.mbPerPoint, 1, 1, 1000),
-      minCost: toInt(p.minCost, 1, 1, 10000),
+      mbPerPoint: toPointAmount(p.mbPerPoint, 1, 0.1, 1000),
+      minCost: toPointAmount(p.minCost, 0.1, 0.1, 10000),
     };
   }
 
-  /** 文档按 MB 计费：不足 1MB 按 1MB 计，即向上取整 */
+  /**
+   * 文档按 MB 计费：每 mbPerPoint MB 消耗 1 积分；
+   * 费用向上取整到 0.1 积分，例如 0.1MB 消耗 0.1 积分。
+   */
   costForSize(fileSize: number, config: PointsConfig) {
     if (!config.enabled) return 0;
-    const unit = config.mbPerPoint * 1024 * 1024;
-    return Math.max(config.minCost, Math.ceil(Math.max(0, Number(fileSize) || 0) / unit));
+    const mb = Math.max(0, Number(fileSize) || 0) / (1024 * 1024);
+    const raw = mb / config.mbPerPoint;
+    const charged = Math.max(0, Math.ceil((raw - 1e-9) * 10) / 10);
+    return roundPoints(Math.max(config.minCost, charged));
   }
 
   async newReferralCode(tx: PrismaClient | Tx = this.prisma) {
@@ -75,6 +81,17 @@ export class PointsService {
     return code;
   }
 
+  /** 读取余额并修正为 0.1 精度，避免 SQLite REAL 累加产生浮点尾差 */
+  private async normalizeBalance(tx: Tx, userId: number) {
+    const row = await tx.user.findUnique({ where: { id: userId }, select: { points: true } });
+    if (!row) throw new BadRequestException('用户不存在');
+    const balance = roundPoints(row.points);
+    if (Math.abs(balance - row.points) > 1e-6) {
+      await tx.user.update({ where: { id: userId }, data: { points: balance } });
+    }
+    return balance;
+  }
+
   private async addPoints(
     tx: Tx,
     userId: number,
@@ -83,18 +100,19 @@ export class PointsService {
     note: string,
     ref?: { type: string; id: string },
   ) {
-    if (amount <= 0) return null;
-    const updated = await tx.user.update({
+    const delta = roundPoints(amount);
+    if (delta <= 0) return null;
+    await tx.user.update({
       where: { id: userId },
-      data: { points: { increment: amount } },
-      select: { points: true },
+      data: { points: { increment: delta } },
     });
+    const balance = await this.normalizeBalance(tx, userId);
     return tx.pointTransaction.create({
       data: {
         userId,
         type,
-        amount,
-        balanceAfter: updated.points,
+        amount: delta,
+        balanceAfter: balance,
         note,
         refType: ref?.type || null,
         refId: ref?.id || null,
@@ -124,13 +142,13 @@ export class PointsService {
     const cost = this.costForSize(material.fileSize, config);
     if (cost <= 0) return { cost: 0, balance: null as number | null };
     const row = await this.prisma.user.findUnique({ where: { id: user.id }, select: { points: true } });
-    const balance = row?.points || 0;
+    const balance = roundPoints(row?.points || 0);
     if (balance < cost) {
       throw new HttpException(
         {
           statusCode: HttpStatus.FORBIDDEN,
           code: 'POINTS_INSUFFICIENT',
-          message: `积分不足：下载这份资料需 ${cost} 积分，当前余额 ${balance} 积分。可通过每日签到或邀请好友获取积分`,
+          message: `积分不足：下载这份资料需 ${formatPoints(cost)} 积分，当前余额 ${formatPoints(balance)} 积分。可通过每日签到或邀请好友获取积分`,
         },
         HttpStatus.FORBIDDEN,
       );
@@ -159,24 +177,24 @@ export class PointsService {
         {
           statusCode: HttpStatus.FORBIDDEN,
           code: 'POINTS_INSUFFICIENT',
-          message: `积分不足：下载这份资料需 ${cost} 积分，请先获取积分`,
+          message: `积分不足：下载这份资料需 ${formatPoints(cost)} 积分，请先获取积分`,
         },
         HttpStatus.FORBIDDEN,
       );
     }
-    const row = await tx.user.findUnique({ where: { id: userId }, select: { points: true } });
+    const balance = await this.normalizeBalance(tx, userId);
     await tx.pointTransaction.create({
       data: {
         userId,
         type: 'DOWNLOAD',
         amount: -cost,
-        balanceAfter: row?.points ?? 0,
+        balanceAfter: balance,
         refType: 'material',
         refId: material.code,
         note: `下载 ${material.code} 消耗积分`,
       },
     });
-    return { cost, balance: row?.points ?? 0 };
+    return { cost, balance };
   }
 
   async getAccount(userId: number) {
@@ -205,7 +223,7 @@ export class PointsService {
     ]);
 
     return {
-      points: user.points,
+      points: roundPoints(user.points),
       referralCode,
       invitedBy: user.invitedBy,
       inviteCount,
@@ -216,7 +234,11 @@ export class PointsService {
         dayKey,
       },
       config,
-      transactions: txs,
+      transactions: txs.map((t) => ({
+        ...t,
+        amount: roundPoints(t.amount),
+        balanceAfter: roundPoints(t.balanceAfter),
+      })),
     };
   }
 
@@ -239,7 +261,7 @@ export class PointsService {
   }
 
   async adjust(userId: number, amount: number, adminId: number, note: string) {
-    const points = Math.max(-1000000, Math.min(1000000, Math.round(Number(amount) || 0)));
+    const points = toPointAmount(amount, 0, -1000000, 1000000);
     if (!points) throw new BadRequestException('积分变动不能为 0');
     await this.prisma.$transaction(async (tx) => {
       if (points < 0) {
@@ -251,13 +273,13 @@ export class PointsService {
       } else {
         await tx.user.update({ where: { id: userId }, data: { points: { increment: points } } });
       }
-      const row = await tx.user.findUnique({ where: { id: userId }, select: { points: true } });
+      const balance = await this.normalizeBalance(tx, userId);
       await tx.pointTransaction.create({
         data: {
           userId,
           type: 'ADMIN_ADJUST',
           amount: points,
-          balanceAfter: row?.points ?? 0,
+          balanceAfter: balance,
           note,
           operatorId: adminId,
         },
