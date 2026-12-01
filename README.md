@@ -1,0 +1,170 @@
+# 职业规划资料下载站（一期）
+
+面向高校学生的职业生涯规划 PPT 资料站：游客可浏览目录与信息，登录会员可逐页在线预览，VIP 可下载原件；
+所有原件存放在 Web 根之外的私有目录，通过 5 分钟有效的一次性令牌 + Nginx 内部转发交付，越过应用层鉴权拿不到文件。
+
+技术栈：Vue 3 + Vite 6 + TypeScript + Pinia + Element Plus ｜ NestJS 10 + Prisma 5 + SQLite ｜ Nginx（生产）
+
+---
+
+## 能力一览
+
+- **资料库**：2,195 条资料（2,092 份专业职业规划 PPT + 103 套通用模板），368 个分类（6 个根分类 + 362 个专业子类）
+- **三级角色**：游客 / 普通会员 / VIP / 超级管理员，13 条权限码按角色授予，VIP 到期自动失效
+- **预览**：每份资料按页预览（图床为本地私有目录，前端加用户水印），游客只看到锁屏与目录信息
+- **下载**：VIP 点击后签发一次性 ticket（5 分钟、32 字节随机、只存 sha256、原子核销、可审计）
+- **账号安全**：邮箱验证码（6 位、5 分钟、错 5 次作废）+ 图形验证码 + 登录失败锁定（5 次锁 15 分钟 / 10 次锁 24 小时）+ IP 频率限制 + 写请求防重放（时间戳 + 随机数）
+- **后台**：用户管理（改角色 / 发 VIP / 禁用 / 重置密码）、资料管理（筛选 / 上下架 / 编辑 / 上传 / 新建分类）、站点设置、审计日志
+- **公众端**：首页搜索与分类筛选、详情页翻页预览、登录注册找回密码、个人中心（收藏 / 下载记录）
+
+---
+
+## 目录结构
+
+```
+ok_ppt/
+├── apps/
+│   ├── api/                 # NestJS 后端
+│   │   ├── prisma/          # schema、migrations、seed.ts
+│   │   └── src/
+│   │       ├── common/      # 守卫、拦截器、权限码、工具
+│   │       ├── config/      # 环境变量读取
+│   │       └── modules/     # auth / materials / site / admin / security / storage / settings
+│   └── web/                 # Vue3 前端
+│       └── src/             # api / stores / router / layouts / components / views
+├── data/                    # 运行期数据（不入库、不对外）
+│   ├── db/app.db            # SQLite（WAL）
+│   ├── materials/           # ppt（原件）/ uploads（后台上传）/ preview（预览图）
+│   └── tmp/                 # 上传临时目录
+├── scripts/                 # 导入、预览图流水线、修标题、冒烟测试、dev.ps1
+├── deploy/                  # nginx.conf / Dockerfile / compose / 生产环境样例
+└── docs/                    # 部署手册、接口说明
+```
+
+---
+
+## 快速开始（Windows 本地）
+
+前置：Node.js ≥ 20、npm ≥ 10；预览图生成另需本机安装 Microsoft PowerPoint（或服务器上的 LibreOffice）。
+
+```powershell
+cd D:\WorkBuddy\ok_ppt
+npm install
+
+# 环境变量：首次从样例复制，按需修改 MATERIALS_ROOT / SMTP_AUTH_CODE
+copy apps\api\.env.example apps\api\.env
+
+npm run db:migrate      # 建表
+npm run db:seed         # 三角色 + 13 权限 + 管理员
+npm run import:catalog  # 导入资料目录（reference 模式指向原始资料目录）
+
+npm run dev             # 同时起 API:3000 与 Web:5173
+```
+
+打开 http://localhost:5173 ；管理员 `admin@okppt.local` / `Admin@123456`（见 `apps/api/.env`）。
+
+> 开发态邮箱验证码不真实发送：`MAIL_DEV_FALLBACK=true` 时验证码会打印到 API 控制台，登录页也会提示。
+
+---
+
+## 常用命令
+
+| 命令 | 说明 |
+| --- | --- |
+| `npm run dev` | 一键起前后端（`scripts/dev.ps1`，两个终端窗口） |
+| `npm run dev:api` / `dev:web` | 单独启动后端 / 前端 |
+| `npm run build` | 后端 `tsc` + 前端 `vue-tsc && vite build` |
+| `npm run db:migrate` | `prisma migrate deploy` |
+| `npm run db:seed` / `db:reset` | 种子数据 / 重建库 |
+| `npm run import:catalog` | 导入资料目录（可重复执行，按 code 幂等） |
+| `npm run preview:ppt -- --limit 200 --pages 5` | 旧版：每本只导出前几页（已不再用于正式预览） |
+| `python scripts/sync-slide-counts.py` | 回填真实页数；`--ext .ppt` 只处理老格式，`--codes` 指定资料 |
+| `python scripts/export-previews.py --codes PPT00010` | 整本导出 PDF 再逐页转 JPG，同时写入 `material_pages` 与真实页数 |
+| `python scripts/export-previews.py --covered` | 重建“已有预览图”的存量资料（按已存在页数判断，约 227 本） |
+| `python scripts/export-previews.py --category 389 --limit 50` | 按分类分批补图 |
+| `node scripts/apply-previews.mjs` | 把旧版预览图清单回写数据库 |
+| `node scripts/fix-titles.mjs --apply` | 清洗标题噪音（后缀、扩展名、页码前缀） |
+| `npm run preview:cover` | 挂载 103 套模板自带的 JPG 封面 |
+| `npm run smoke` | 30 项接口冒烟（自动建测试账号、带签名头） |
+
+---
+
+## 权限矩阵（一期）
+
+| 动作 | 游客 | 普通会员 | VIP | 超管 |
+| --- | --- | --- | --- | --- |
+| 浏览列表 / 搜索 / 分类 | ✅ | ✅ | ✅ | ✅ |
+| 详情信息（标题、真实页数、大小、下载量） | ✅ | ✅ | ✅ | ✅ |
+| 封面图 | ❌（`coverUrl=null`） | ✅ | ✅ | ✅ |
+| 逐页预览原图 | ❌ 401 | ✅ 前 10 页（`FREE_PREVIEW_PAGES`） | ✅ 全部页 | ✅ 全部页 |
+| 下载原件 | ❌ | ❌ 403 | ✅ | ✅ |
+| 收藏 / 下载记录 | ❌ | ✅ | ✅ | ✅ |
+| 后台全部功能 | ❌ | ❌ | ❌ | ✅ |
+
+VIP 由管理员在后台按天授予（`vipExpireAt`），过期后下次请求即回落为普通会员。普通会员只可预览前 10 页（`FREE_PREVIEW_PAGES`，默认 10），第 11 页起接口直接 403；VIP 与超管可看全部页。详情页会返回 `isVip / previewLimit / previewTotal / lockedPreviewPages`，前端据此隐藏被锁页并显示金色开卡提示。
+
+---
+
+## 关键约定
+
+- **接口响应**：成功 `{ success: true, data }`，失败 `{ success: false, message, code }`
+- **写请求防重放**：所有 `POST/PUT/PATCH/DELETE` 必须带 `X-Timestamp`（毫秒）与 `X-Nonce`（一次性随机串），时间窗 ±300s，`used_nonces` 唯一约束
+- **登录态**：`okppt_at`（HttpOnly，path `/`）+ `okppt_rt`（HttpOnly，path `/api/auth`），SameSite=Strict；前端 401 自动刷新并重试一次
+- **文件交付**：数据库只存相对键（`file_key` / `image_key`）；下载先核销令牌，再 `fs.createReadStream`（本地）或 `X-Accel-Redirect`（生产）
+- **存储模式**：`reference` 直接引用原始资料目录（本地开发/演示）；`copy` 复制到 `data/materials/ppt`（生产，需另行同步文件）
+
+---
+
+## 品牌资源
+
+Logo 与图标放在 `apps/web/public/brand/`：
+
+| 文件 | 用途 |
+| --- | --- |
+| `logo-light.png` | 深色字标版，用于白底（顶部导航、页脚） |
+| `logo-dark.png` | 白色字标版，用于深色底（后台侧栏、登录页品牌面板） |
+| `icon-192.png` / `icon-512.png` | App 图标 / 社交头像 / 高清图标 |
+| `icon-64.png` / `icon-32.png` | favicon |
+
+字标为 `OK PPT`，副标 `OPEN YOUR MIND`。改色或改字后可运行 `python scripts/build-logo.py` 重新生成双色版本（源图放在 `brand/logo-source-white.png`）。
+
+后台「站点设置 → 站点 Logo」支持分别上传浅底 / 深底字标（PNG/JPG/WebP/SVG，≤5MB），上传时自动把当前版本压入 `logoHistory`，可一键「恢复上一版本」；前台顶栏、页脚、后台侧栏与登录页会立即读取新地址。文件保存在 `data/materials/uploads/brand/`，通过 `GET /api/site/brand/:name` 公开读取，内置图片仍作为兜底。
+
+### 站点主题
+
+内置 6 套配色：`navy` 深海蓝（默认）、`apple` 苹果绿、`red` 中国红、`ink` 藏青蓝、`gold` 墨黑鎏金、`teal` 青碧玉。后台可设全站默认；访客可在顶栏调色盘按钮即时切换，选择写入 `localStorage` 的 `okppt-theme`，点「跟随站点默认」即清除本地覆盖。主题变量集中在 `apps/web/src/styles/global.css` 的 `[data-theme=...]` 块，首屏渐变、按钮、侧栏、详情锁屏底色都从中取值。
+
+## 资料存储位置
+
+当前 `apps/api/.env` 使用 `STORAGE_MODE=reference`，数据库只记录相对路径，原件仍留在原资料盘：
+
+| 内容 | 位置 |
+| --- | --- |
+| 原始 PPT | `MATERIALS_ROOT`，本项目为 `D:\BaiduNetdiskDownload\music\高清\2025职业生涯规划书\2025职业生涯规划书 - 副本`（实际文件在其子目录 `9000份专业职业生涯规划书【word➕ppt】成品\`） |
+| 预览图 | `data/materials/preview/<资料编号>/p<页码>.jpg` |
+| 后台上传 | `data/materials/uploads/`（Logo 在 `uploads/brand/`） |
+| 数据库 | `data/db/app.db`（SQLite + WAL） |
+
+迁移或换机时，必须先复制原件目录再改 `MATERIALS_ROOT`；只拷数据库会出现「有记录、无文件」。若切到 `STORAGE_MODE=copy`，导入/上传会把原件复制进 `data/materials/ppt`，此时备份 `data/` 即可自带原件。
+
+## 部署
+
+生产用 Nginx + Node 常驻进程，关键点是 `/protected/` 只允许内部转发：
+
+```nginx
+location /protected/ { internal; alias /srv/ok-ppt/data/materials/; }
+```
+
+完整步骤（系统依赖、环境变量、数据库初始化、资料同步、预览图生成、systemd、备份、排障）见 [docs/部署手册.md](docs/部署手册.md)，接口清单见 [docs/接口说明.md](docs/接口说明.md)。
+
+容器化（可选，未做实机验证）：`deploy/Dockerfile.api`、`deploy/Dockerfile.web`、`deploy/docker-compose.yml`、`deploy/nginx.docker.conf`。
+
+---
+
+## 已知限制（一期）
+
+1. **预览覆盖率**：228 / 2,195 条已按整本生成全页预览（227 本存量 + 1 本按需验证，共 5,338 张，每本上限 200 页，覆盖最长 120 页的模板）；其余资料详情页有「立即生成预览」按钮，点击后约 10–40 秒完成，后台上传资料也会自动排队。若要做全量离线补图，按 `export-previews.py --category` / `--limit` 分批跑，预估 10 秒/本、数百 MB 至 GB 磁盘。
+2. **邮件**：`SMTP_AUTH_CODE` 未配置时仅回退到控制台输出，生产必须填 163 邮箱授权码。
+3. **个别坏文件**：`PPT01537` 被 Office 判定文件损坏，页数与预览都无法读取，页数显示「待确认」，需替换原件后重跑。
+4. **微信 / QQ 登录**：按钮已置灰，接口返回 501，留待二期。
+5. **批量下载**：接口与权限位（`download:bulk`）已就绪并授予 VIP，前端暂未放入口。

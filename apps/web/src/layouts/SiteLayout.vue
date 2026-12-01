@@ -1,0 +1,363 @@
+<template>
+  <div class="site">
+    <header class="hd">
+      <div class="container hd-inner">
+        <RouterLink to="/" class="brand" aria-label="OK PPT 职业规划资料站">
+          <img class="brand-logo" :src="logoSrc" alt="OK PPT · OPEN YOUR MIND" />
+        </RouterLink>
+
+        <nav class="nav">
+          <RouterLink to="/" class="nav-link" :class="{ on: route.path === '/' }">资源大厅</RouterLink>
+          <RouterLink
+            v-for="c in navCats"
+            :key="c.id"
+            :to="{ path: '/', query: { cat: c.id } }"
+            class="nav-link"
+            :class="{ on: String(route.query.cat) === String(c.id) }"
+          >
+            {{ c.name }}
+          </RouterLink>
+        </nav>
+
+        <div class="actions">
+          <RouterLink v-if="auth.isLoggedIn" to="/me" class="me-link">
+            <span class="avatar">{{ auth.nickname.slice(0, 1).toUpperCase() }}</span>
+            <span class="me-name">{{ auth.nickname }}</span>
+          </RouterLink>
+
+          <el-dropdown v-if="auth.isLoggedIn" trigger="click" popper-class="hd-drop">
+            <button class="icon-btn" aria-label="更多">
+              <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item @click="router.push('/me')">我的资料</el-dropdown-item>
+                <el-dropdown-item v-if="auth.isAdmin" @click="router.push('/admin')">后台管理</el-dropdown-item>
+                <el-dropdown-item divided @click="onLogout">退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+
+          <el-dropdown trigger="click" popper-class="theme-drop" @command="pickTheme">
+            <button class="icon-btn theme-btn" aria-label="切换站点风格" title="切换站点风格">
+              <svg viewBox="0 0 24 24" width="18" height="18">
+                <circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <circle cx="12" cy="7.6" r="1.4" fill="currentColor" />
+                <circle cx="16.2" cy="11" r="1.4" fill="currentColor" />
+                <circle cx="14.2" cy="15.8" r="1.4" fill="currentColor" />
+                <circle cx="8.4" cy="14.6" r="1.4" fill="currentColor" />
+              </svg>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="t in THEME_OPTIONS" :key="t.key" :command="t.key">
+                  <span class="theme-swatch" :style="{ background: `linear-gradient(135deg, ${t.colors[0]}, ${t.colors[1]})` }"></span>
+                  <span class="theme-name">{{ t.name }}</span>
+                  <span v-if="currentTheme === t.key" class="theme-on">✓</span>
+                </el-dropdown-item>
+                <el-dropdown-item command="reset" divided>跟随站点默认</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+
+          <span v-if="auth.isVip" class="vip-chip">VIP</span>
+          <RouterLink v-if="!auth.isLoggedIn" to="/login" class="pill soft login-btn">登录 / 注册</RouterLink>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <RouterView />
+    </main>
+
+    <footer class="ft">
+      <div class="container ft-inner">
+        <div class="ft-brand">
+          <div class="ft-logo">
+            <img class="ft-logo-img" :src="logoSrc" alt="OK PPT · OPEN YOUR MIND" />
+          </div>
+          <p class="ft-desc">
+            {{ site.settings?.heroDesc || '收录 2,000+ 份专业职业生涯规划 PPT 范本，支持在线预览、按需下载，帮助学生与职场新人快速产出高质量方案。' }}
+          </p>
+        </div>
+        <div class="ft-col">
+          <h4>资源</h4>
+          <RouterLink to="/" class="ft-link">全部资料</RouterLink>
+          <RouterLink :to="{ path: '/', query: { cat: featuredCatId } }" class="ft-link">精选模板</RouterLink>
+          <RouterLink to="/me" class="ft-link">我的收藏</RouterLink>
+        </div>
+        <div class="ft-col">
+          <h4>说明</h4>
+          <span class="ft-link">资料仅供学习参考</span>
+          <span class="ft-link">禁止倒卖与二次分发</span>
+          <span class="ft-link">VIP 权限由管理员发放</span>
+        </div>
+        <div class="ft-col">
+          <h4>联系我们</h4>
+          <span class="ft-link">{{ site.settings?.vipContact || '有问题请联系站点管理员' }}</span>
+        </div>
+      </div>
+      <div class="container ft-bottom">
+        <span>© {{ year }} {{ site.settings?.siteName || '职业规划资料站' }}</span>
+        <span>{{ site.settings?.icp || '本站仅用于学习交流' }}</span>
+      </div>
+    </footer>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { useSiteStore } from '@/stores/site';
+import { useAuthStore } from '@/stores/auth';
+import { THEME_OPTIONS, currentTheme, chooseTheme } from '@/theme';
+
+const route = useRoute();
+const router = useRouter();
+const site = useSiteStore();
+const auth = useAuthStore();
+const year = new Date().getFullYear();
+
+const navCats = computed(() => site.rootCategories.slice(0, 3));
+const logoSrc = computed(() => site.settings?.logoLightUrl || '/brand/logo-light.png');
+const featuredCatId = computed(() => {
+  const hit = site.rootCategories.find((c) => c.name.includes('精选'));
+  return hit ? hit.id : undefined;
+});
+
+function pickTheme(command: string) {
+  chooseTheme(command === 'reset' ? null : (command as any), site.settings?.theme);
+}
+
+onMounted(async () => {
+  await site.fetch();
+  if (!auth.loaded) await auth.fetchMe();
+});
+
+async function onLogout() {
+  await auth.logout();
+  router.push('/');
+}
+</script>
+
+<style scoped>
+.site {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.hd {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: saturate(180%) blur(14px);
+  border-bottom: 1px solid rgba(230, 235, 242, 0.9);
+}
+.hd-inner {
+  height: 74px;
+  display: flex;
+  align-items: center;
+  gap: 34px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.brand-logo {
+  height: 46px;
+  width: auto;
+  display: block;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+}
+.nav-link {
+  font-size: 14px;
+  color: var(--ink-2);
+  padding: 6px 0;
+  position: relative;
+  white-space: nowrap;
+}
+.nav-link:hover {
+  color: var(--brand);
+}
+.nav-link.on {
+  color: var(--brand);
+  font-weight: 600;
+}
+.nav-link.on::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 20px;
+  height: 2px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+  background: var(--brand);
+}
+.actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.me-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 5px;
+  border-radius: 999px;
+  transition: background 0.18s ease;
+}
+.me-link:hover {
+  background: var(--brand-softer);
+}
+.avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #dbe9fd, #b9d3f7);
+  color: var(--brand-deep);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+.me-name {
+  font-size: 14px;
+  color: var(--ink);
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.icon-btn:hover {
+  border-color: #cddff8;
+  color: var(--brand);
+}
+.vip-chip {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #f7e6a9, #e2c069);
+  color: #6b4f00;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+}
+.login-btn {
+  height: 42px;
+  padding: 0 20px;
+  font-size: 14px;
+}
+.main {
+  flex: 1;
+}
+.ft {
+  margin-top: 70px;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  padding-top: 48px;
+}
+.ft-inner {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr 1.2fr;
+  gap: 40px;
+  padding-bottom: 40px;
+}
+.ft-logo {
+  display: flex;
+  align-items: center;
+}
+.ft-logo-img {
+  height: 38px;
+  width: auto;
+  display: block;
+}
+.ft-desc {
+  margin: 14px 0 0;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--ink-3);
+  max-width: 340px;
+}
+.ft-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ft-col h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.ft-link {
+  font-size: 13px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.ft-link:hover {
+  color: var(--brand);
+}
+.ft-bottom {
+  border-top: 1px solid var(--line);
+  padding: 18px 0 26px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.theme-btn {
+  margin-right: 2px;
+}
+:global(.theme-drop .theme-swatch) {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+:global(.theme-drop .theme-name) {
+  font-size: 13px;
+}
+:global(.theme-drop .theme-on) {
+  margin-left: 14px;
+  color: var(--brand);
+  font-weight: 700;
+}
+@media (max-width: 900px) {
+  .nav {
+    display: none;
+  }
+  .brand-logo {
+    height: 38px;
+  }
+  .me-name {
+    display: none;
+  }
+  .ft-inner {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+</style>

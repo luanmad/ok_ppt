@@ -1,0 +1,287 @@
+// 职业规划资料站 —— 数据模型（一期：SQLite + 本地私有目录）
+// 约束：不使用 PostgreSQL 专有类型（数组 / 原生 enum / JSONB），业务层全部走 Prisma，
+// 以便二期平滑迁移 PostgreSQL（只需改 provider）。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  email        String    @unique
+  phone        String?   @unique
+  passwordHash String    @map("password_hash")
+  nickname     String?
+  status       String    @default("active") // active | disabled
+  vipExpireAt  DateTime? @map("vip_expire_at")
+  downloadDisabled     Boolean   @default(false) @map("download_disabled")
+  downloadDisabledReason String? @map("download_disabled_reason")
+  downloadDisabledAt   DateTime? @map("download_disabled_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  lastLoginAt  DateTime? @map("last_login_at")
+
+  roles         UserRole[]
+  oauth         OAuthBinding[]
+  favorites     Favorite[]
+  vipGrants     VipGrant[]      @relation("granted_to")
+  downloadLogs  DownloadLog[]
+  downloadUsages DownloadUsage[]
+  riskAlerts    RiskAlert[]
+
+  @@map("users")
+}
+
+model Role {
+  id          Int              @id @default(autoincrement())
+  code        String           @unique // USER | VIP | SUPER_ADMIN
+  name        String
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  userId Int @map("user_id")
+  roleId Int @map("role_id")
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  id         Int    @id @default(autoincrement())
+  roleId     Int    @map("role_id")
+  permission String
+  role       Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permission])
+  @@map("role_permissions")
+}
+
+model OAuthBinding {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  provider   String // WECHAT | QQ
+  openid     String   @unique
+  unionid    String?
+  boundPhone String?  @map("bound_phone")
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("oauth_bindings")
+}
+
+model Category {
+  id           Int        @id @default(autoincrement())
+  name         String     @unique
+  parentId     Int?       @map("parent_id")
+  sourceFolder String?    @map("source_folder")
+  sortOrder    Int        @default(0) @map("sort_order")
+  materials    Material[]
+
+  @@map("categories")
+}
+
+model Material {
+  id             Int            @id @default(autoincrement())
+  code           String         @unique // PPT00001
+  title          String
+  categoryId     Int            @map("category_id")
+  category       Category       @relation(fields: [categoryId], references: [id])
+  fileKey        String         @map("file_key") // 相对存储键，不含绝对路径
+  fileSize       Int            @map("file_size")
+  ext            String
+  pageCount      Int            @default(0) @map("page_count")
+  status         String         @default("enabled") // enabled | disabled
+  downloadCount  Int            @default(0) @map("download_count")
+  previewCount   Int            @default(0) @map("preview_count")
+  originalTitle  String?        @map("original_title")
+  sourceRelPath  String?        @map("source_rel_path") // 相对资料根目录的原始路径（便于追溯）
+  major          String?
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  pages     MaterialPage[]
+  favorites Favorite[]
+  logs      DownloadLog[]
+
+  @@index([categoryId])
+  @@index([status])
+  @@map("materials")
+}
+
+model MaterialPage {
+  id         Int      @id @default(autoincrement())
+  materialId Int      @map("material_id")
+  pageNo     Int      @map("page_no")
+  imageKey   String   @map("image_key")
+  width      Int?
+  height     Int?
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, pageNo])
+  @@map("material_pages")
+}
+
+model VipGrant {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  grantedBy Int      @map("granted_by")
+  grantedAt DateTime @default(now()) @map("granted_at")
+  expireAt  DateTime @map("expire_at")
+  note      String?
+  source    String   @default("ADMIN") // ADMIN（一期） | PAYMENT（二期）
+  user      User     @relation("granted_to", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("vip_grants")
+}
+
+model Verification {
+  id        Int       @id @default(autoincrement())
+  target    String // email
+  codeHash  String    @map("code_hash")
+  scene     String // register | login | reset
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  attempts  Int       @default(0)
+  ip        String?
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([target, scene])
+  @@map("verification")
+}
+
+model LoginAttempt {
+  id        Int      @id @default(autoincrement())
+  ip        String?
+  account   String
+  success   Boolean
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([account, createdAt])
+  @@map("login_attempts")
+}
+
+model DownloadToken {
+  id         Int       @id @default(autoincrement())
+  tokenHash  String    @unique @map("token_hash")
+  userId     Int       @map("user_id")
+  materialId Int       @map("material_id")
+  expiresAt  DateTime  @map("expires_at")
+  usedAt     DateTime? @map("used_at")
+  ip         String?
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@map("download_tokens")
+}
+
+model DownloadLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  materialId Int      @map("material_id")
+  ip         String?
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("download_logs")
+}
+
+// 日/月下载配额计数（成功下载一次 +1；同一资料重复下载也计数）
+model DownloadUsage {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @map("user_id")
+  periodType    String   @map("period_type") // day | month
+  periodKey     String   @map("period_key") // 2026-12-01 | 2026-12
+  count         Int      @default(0)
+  limitSnapshot Int      @map("limit_snapshot")
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, periodType, periodKey])
+  @@index([periodType, periodKey])
+  @@map("download_usages")
+}
+
+// 超管风险提醒：连续 N 个月满额下载，只提示、不自动封号
+model RiskAlert {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  type        String    @default("DOWNLOAD_MONTHLY_FULL") // 连续满额类型
+  level       String    @default("warn")
+  status      String    @default("pending") // pending | confirmed | dismissed
+  title       String
+  detail      String? // JSON 字符串
+  detectedAt  DateTime  @default(now()) @map("detected_at")
+  handledBy   Int?      @map("handled_by")
+  handledAt   DateTime? @map("handled_at")
+  handleNote  String?   @map("handle_note")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, detectedAt])
+  @@index([userId, type])
+  @@map("risk_alerts")
+}
+
+model Favorite {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  materialId Int      @map("material_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, materialId])
+  @@map("favorites")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  adminId   Int      @map("admin_id")
+  action    String
+  target    String?
+  detail    String? // JSON 字符串
+  ip        String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model SiteSetting {
+  key       String   @id
+  value     String // JSON 字符串
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  updatedBy Int?     @map("updated_by")
+
+  @@map("site_settings")
+}
+
+// 限流计数（Redis 的可降级替代；单机起步，重启清零可接受）
+model RateLimit {
+  id        Int      @id @default(autoincrement())
+  bucket    String
+  key       String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([bucket, key, createdAt])
+  @@map("rate_limits")
+}
+
+// 写接口防重放（timestamp + nonce，5 分钟窗口去重）
+model UsedNonce {
+  nonce     String   @id
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("used_nonces")
+}

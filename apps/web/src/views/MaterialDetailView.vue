@@ -1,0 +1,907 @@
+<template>
+  <div class="detail container">
+    <div class="crumb">
+      <RouterLink to="/">资源大厅</RouterLink>
+      <span>/</span>
+      <RouterLink :to="{ path: '/', query: { cat: detail?.categoryId } }">{{ detail?.categoryName || '资料' }}</RouterLink>
+      <span>/</span>
+      <em>{{ detail?.code || '—' }}</em>
+    </div>
+
+    <div class="layout">
+      <div class="stage-col">
+        <div class="stage card">
+          <div v-if="loading" class="stage-loading">
+            <div class="skeleton" style="width: 78%; height: 100%"></div>
+          </div>
+
+          <template v-else-if="detail">
+            <div v-if="detail.canPreview && pages.length" class="viewer">
+              <div class="canvas">
+                <img :src="pages[current].url" :alt="`${detail.title} 第 ${pages[current].pageNo} 页`" />
+                <div class="wm">
+                  <span v-for="n in 3" :key="n">职业规划资料站 · 会员预览</span>
+                </div>
+              </div>
+
+              <button v-if="current > 0" class="nav prev" @click="current--" aria-label="上一页">
+                <svg viewBox="0 0 24 24" width="20" height="20"><path d="M14.5 6L9 12l5.5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+              </button>
+              <button v-if="current < pages.length - 1" class="nav next" @click="current++" aria-label="下一页">
+                <svg viewBox="0 0 24 24" width="20" height="20"><path d="M9.5 6L15 12l-5.5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+              </button>
+
+              <div class="pageno num">
+                {{ pages[current].pageNo }} / {{ detail.previewLimit || detail.pageCount || pages[pages.length - 1].pageNo }}
+                <template v-if="detail.previewLimit && detail.pageCount > detail.previewLimit">· 共 {{ detail.pageCount }} 页</template>
+              </div>
+            </div>
+
+            <div v-else-if="detail.canPreview" class="pending">
+              <div class="pending-icon">
+                <svg viewBox="0 0 24 24" width="26" height="26">
+                  <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+                  <path d="M12 8v4.5l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              </div>
+              <h3>预览图正在生成</h3>
+              <p>这份资料还没有导出预览图。系统会在后台自动转码，通常 10–40 秒完成；也可以手动触发一次。</p>
+              <button class="pill primary gen-btn" :disabled="requesting" @click="requestGen">
+                {{ requesting ? '已提交，正在生成…' : '立即生成预览' }}
+              </button>
+            </div>
+
+            <div v-else class="locked">
+              <div class="mock">
+                <div class="mock-slide">
+                  <div class="mock-head">
+                    <span class="mock-kicker">CAREER PLANNING</span>
+                    <span class="mock-year num">2025</span>
+                  </div>
+                  <h3>{{ detail.title }}</h3>
+                  <div class="mock-lines"><i></i><i></i><i class="short"></i></div>
+                  <div class="mock-chart"><span v-for="b in 5" :key="b" :style="{ height: 30 + b * 11 + '%' }"></span></div>
+                </div>
+              </div>
+              <div class="lock-panel">
+                <span class="lock-ring">
+                  <svg viewBox="0 0 24 24" width="26" height="26">
+                    <rect x="4.5" y="10.5" width="15" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7" />
+                    <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.7" />
+                  </svg>
+                </span>
+                <h3>登录后即可查看分页预览</h3>
+                <p>免费注册账号即可预览每一页内容，确认风格与结构后再决定是否下载。</p>
+                <RouterLink to="/login" class="pill primary">免费登录 / 注册</RouterLink>
+                <span class="lock-tip">本站不保存任何个人敏感信息</span>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <div v-if="detail && pages.length > 1" class="thumbs">
+          <button
+            v-for="(p, i) in pages"
+            :key="p.pageNo"
+            class="thumb"
+            :class="{ on: i === current }"
+            @click="current = i"
+          >
+            <img :src="p.url" :alt="`第 ${p.pageNo} 页`" loading="lazy" />
+            <span class="num">{{ p.pageNo }}</span>
+          </button>
+        </div>
+
+        <div v-if="detail && detail.lockedPreviewPages > 0" class="preview-lock">
+          <span class="pl-badge">VIP</span>
+          <div class="pl-text">
+            <strong>普通会员可预览前 {{ detail.previewLimit }} 页</strong>
+            <span>本资料共 {{ detail.pageCount }} 页，还有 {{ detail.lockedPreviewPages }} 页仅 VIP 可看</span>
+          </div>
+          <a class="pl-link" href="#vip-contact">开通 VIP 查看全部</a>
+        </div>
+
+        <div v-if="detail" class="info card">
+          <h2 class="info-title">资料信息</h2>
+          <div class="info-grid">
+            <div class="info-item"><label>资料编号</label><span class="num">{{ detail.code }}</span></div>
+            <div class="info-item"><label>所属分类</label><span>{{ detail.categoryName }}</span></div>
+            <div class="info-item"><label>专业方向</label><span>{{ detail.major || '通用' }}</span></div>
+            <div class="info-item"><label>文件格式</label><span>{{ (detail.ext || 'ppt').toUpperCase().replace('.', '') }}</span></div>
+            <div class="info-item"><label>文件大小</label><span class="num">{{ formatSize(detail.fileSize) }}</span></div>
+            <div class="info-item"><label>总页数</label><span class="num">{{ detail.pageCount ? detail.pageCount + ' 页' : '待确认' }}</span></div>
+            <div class="info-item"><label>累计下载</label><span class="num">{{ detail.downloadCount }} 次</span></div>
+            <div class="info-item"><label>上架时间</label><span class="num">{{ formatDate(detail.createdAt) }}</span></div>
+          </div>
+          <p class="disclaimer">
+            本站资料均来源于公开渠道整理，仅供学习与参考，请勿用于商业倒卖或二次分发。下载后请在 24 小时内自行删除。
+          </p>
+        </div>
+      </div>
+
+      <aside class="side">
+        <div class="action card">
+          <div v-if="detail" class="action-head">
+            <span class="tag">{{ detail.categoryName }}</span>
+            <span class="code num">{{ detail.code }}</span>
+          </div>
+          <h1 v-if="detail" class="title">{{ detail.title }}</h1>
+
+          <div class="perm">
+            <div class="perm-icon" :class="permState.tone">
+              <svg v-if="permState.icon === 'vip'" viewBox="0 0 24 24" width="20" height="20"><path d="M4 8l4 3 4-6 4 6 4-3-2 10H6L4 8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg>
+              <svg v-else-if="permState.icon === 'user'" viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="8.5" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M5 19c1.4-3.2 3.9-4.8 7-4.8s5.6 1.6 7 4.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+              <svg v-else viewBox="0 0 24 24" width="20" height="20"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+            </div>
+            <div class="perm-text">
+              <strong>{{ permState.title }}</strong>
+              <span>{{ permState.desc }}</span>
+            </div>
+          </div>
+
+          <template v-if="!auth.isLoggedIn">
+            <RouterLink :to="{ path: '/login', query: { redirect: route.fullPath } }" class="pill primary wide">
+              登录后查看预览
+            </RouterLink>
+            <p class="hint">注册免费账号即可预览全部分页</p>
+          </template>
+
+          <template v-else-if="detail?.canDownload">
+            <button class="pill primary wide" :disabled="downloading" @click="download">
+              <svg viewBox="0 0 24 24" width="18" height="18">
+                <path d="M12 4v10m0 0l-4-4m4 4l4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              {{ downloading ? '正在准备下载…' : '下载 PPT 原件' }}
+            </button>
+            <p class="hint">下载链接为一次性令牌，5 分钟内有效</p>
+          </template>
+
+          <template v-else>
+            <div class="vip-box" id="vip-contact">
+              <div class="vip-line">
+                <span class="vip-badge">VIP</span>
+                <strong>VIP 会员可直接下载原件</strong>
+              </div>
+              <p>一期 VIP 采用人工发放，请联系管理员开通后即可无限下载。</p>
+              <span class="contact">{{ site.settings?.vipContact || '请联系站点管理员开通 VIP' }}</span>
+            </div>
+          </template>
+
+          <div class="action-row">
+            <button class="fav" :disabled="!auth.isLoggedIn" @click="toggleFav">
+              <svg viewBox="0 0 24 24" width="17" height="17" :fill="detail?.isFavorite ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.6">
+                <path d="M12 4.5l2.3 4.7 5.2.8-3.8 3.6.9 5.1-4.6-2.5-4.6 2.5.9-5.1-3.8-3.6 5.2-.8L12 4.5z" stroke-linejoin="round" />
+              </svg>
+              {{ detail?.isFavorite ? '已收藏' : '收藏' }}
+            </button>
+            <span class="dl-count num">{{ detail?.downloadCount || 0 }} 次下载</span>
+          </div>
+
+          <div class="meta-list">
+            <div><span>页数</span><b class="num">{{ detail?.pageCount || '—' }}</b></div>
+            <div><span>大小</span><b class="num">{{ detail ? formatSize(detail.fileSize) : '—' }}</b></div>
+            <div><span>格式</span><b>{{ (detail?.ext || 'ppt').toUpperCase().replace('.', '') }}</b></div>
+          </div>
+        </div>
+
+        <div class="tips card">
+          <h3>使用说明</h3>
+          <ol>
+            <li>预览图仅供风格参考，排版细节以原件为准。</li>
+            <li>下载后请替换个人信息与图表数据。</li>
+            <li>如遇文件缺失，请联系管理员补档。</li>
+          </ol>
+        </div>
+      </aside>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { api, formatDate, formatSize } from '@/api';
+import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
+import { errorMessage } from '@/api/http';
+
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+const site = useSiteStore();
+
+const detail = ref<any>(null);
+const pages = ref<any[]>([]);
+const current = ref(0);
+const loading = ref(true);
+const downloading = ref(false);
+const requesting = ref(false);
+let pollTimer: any = null;
+let pollCount = 0;
+
+const permState = computed(() => {
+  if (!auth.isLoggedIn) {
+    return { icon: 'lock', tone: 'gray', title: '当前身份：游客', desc: '登录后可查看分页预览图' };
+  }
+  if (auth.isVip) {
+    return { icon: 'vip', tone: 'gold', title: '当前身份：VIP 会员', desc: '可预览并下载全部原件' };
+  }
+  return { icon: 'user', tone: 'blue', title: '当前身份：普通会员', desc: '可预览前 10 页，下载与全部页需开通 VIP' };
+});
+
+async function load() {
+  loading.value = true;
+  try {
+    const data = await api.material(String(route.params.code));
+    detail.value = data;
+    pages.value = data.pages || [];
+    current.value = 0;
+  } catch (e: any) {
+    ElMessage.error(errorMessage(e, '资料不存在或已下架'));
+    router.push('/');
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function requestGen() {
+  if (!detail.value) return;
+  requesting.value = true;
+  try {
+    const r = await api.requestPreview(detail.value.code);
+    ElMessage.success(r?.message || '已提交后台生成，请稍候');
+    startPoll();
+  } catch (e: any) {
+    if (e?.response?.status === 401) {
+      router.push({ path: '/login', query: { redirect: route.fullPath } });
+    } else {
+      ElMessage.error(errorMessage(e, '提交失败，请稍后重试'));
+    }
+  } finally {
+    requesting.value = false;
+  }
+}
+
+function startPoll() {
+  stopPoll();
+  pollCount = 0;
+  pollTimer = setInterval(async () => {
+    pollCount += 1;
+    try {
+      const d = await api.material(String(route.params.code));
+      if (d.hasPreview && Array.isArray(d.pages) && d.pages.length) {
+        detail.value = d;
+        pages.value = d.pages;
+        current.value = 0;
+        stopPoll();
+        ElMessage.success('预览图已生成，共 ' + d.pages.length + ' 页');
+      } else if (pollCount >= 8) {
+        stopPoll();
+        ElMessage.info('仍在生成中，稍后刷新页面即可查看');
+      }
+    } catch {
+      if (pollCount >= 8) stopPoll();
+    }
+  }, 4000);
+}
+
+function stopPoll() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+}
+
+async function download() {
+  if (!detail.value) return;
+  downloading.value = true;
+  try {
+    const t = await api.createTicket(detail.value.code);
+    window.location.href = t.url;
+    ElMessage.success('下载已开始');
+    detail.value.downloadCount += 1;
+  } catch (e: any) {
+    if (e?.response?.status === 401) {
+      router.push({ path: '/login', query: { redirect: route.fullPath } });
+    } else {
+      ElMessage.error(errorMessage(e, '下载失败'));
+    }
+  } finally {
+    downloading.value = false;
+  }
+}
+
+async function toggleFav() {
+  if (!auth.isLoggedIn) {
+    ElMessageBox.confirm('收藏需要先登录，是否前往登录？', '提示', { confirmButtonText: '去登录', cancelButtonText: '取消' })
+      .then(() => router.push({ path: '/login', query: { redirect: route.fullPath } }))
+      .catch(() => undefined);
+    return;
+  }
+  try {
+    const r = await api.toggleFavorite(detail.value.code);
+    detail.value.isFavorite = r.favorited;
+    ElMessage.success(r.favorited ? '已加入收藏' : '已取消收藏');
+  } catch (e: any) {
+    ElMessage.error(errorMessage(e));
+  }
+}
+
+onMounted(async () => {
+  await site.fetch();
+  await load();
+});
+
+onUnmounted(stopPoll);
+</script>
+
+<style scoped>
+.detail {
+  padding-top: 26px;
+}
+.crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  margin-bottom: 18px;
+}
+.crumb a:hover {
+  color: var(--brand);
+}
+.crumb em {
+  font-style: normal;
+  color: var(--ink-2);
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 352px;
+  gap: 24px;
+  align-items: start;
+}
+.stage-col,
+.side {
+  min-width: 0;
+}
+.stage {
+  padding: 18px;
+  background: #eef2f8;
+  border-radius: var(--radius-lg);
+  min-height: 460px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+.stage-loading {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.viewer {
+  width: 100%;
+  position: relative;
+}
+.canvas {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 26px 50px -30px rgba(1, 22, 69, 0.5);
+  aspect-ratio: 16 / 9;
+}
+.canvas img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #fff;
+}
+.wm {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  align-items: center;
+  opacity: 0.13;
+  transform: rotate(-18deg) scale(1.4);
+}
+.wm span {
+  font-size: 15px;
+  color: #0b3f8f;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+}
+.nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(230, 235, 242, 0.9);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 10px 24px -14px rgba(1, 22, 69, 0.5);
+}
+.nav:hover {
+  background: #fff;
+  color: var(--brand);
+}
+.prev {
+  left: 12px;
+}
+.next {
+  right: 12px;
+}
+.pageno {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(0, 22, 69, 0.72);
+  color: #fff;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  letter-spacing: 0.04em;
+}
+.thumbs {
+  margin-top: 14px;
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.thumb {
+  position: relative;
+  width: 118px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  background: #fff;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 8px 18px -14px rgba(1, 22, 69, 0.4);
+}
+.thumb.on {
+  border-color: var(--brand);
+}
+.thumb img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+}
+.thumb span {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  background: rgba(0, 22, 69, 0.75);
+  color: #fff;
+  font-size: 10px;
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+.pending {
+  text-align: center;
+  padding: 40px 20px;
+}
+.pending-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #fff;
+  color: #7d95b4;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 16px;
+}
+.pending h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+.pending p {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.8;
+  max-width: 380px;
+  margin-inline: auto;
+}
+.gen-btn {
+  margin-top: 18px;
+  height: 44px;
+  padding: 0 22px;
+  font-size: 13.5px;
+}
+.preview-lock {
+  margin-top: 14px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fffdf6, #fbf3dc);
+  border: 1px solid #efe1b6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pl-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #6b4f00;
+  background: linear-gradient(135deg, #f7e6a9, #e2c069);
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+.pl-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 200px;
+}
+.pl-text strong {
+  font-size: 13px;
+  color: #5f4708;
+}
+.pl-text span {
+  font-size: 11.5px;
+  color: #8a7222;
+}
+.pl-link {
+  font-size: 12px;
+  font-weight: 700;
+  color: #6b4f00;
+  border-bottom: 1px solid rgba(107, 79, 0, 0.35);
+  padding-bottom: 1px;
+}
+.locked {
+  width: 100%;
+  position: relative;
+  min-height: 420px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  overflow: hidden;
+  background: linear-gradient(140deg, var(--brand-softer), var(--brand-soft));
+}
+.mock {
+  position: absolute;
+  inset: 0;
+  filter: blur(6px) saturate(0.9);
+  opacity: 0.75;
+}
+.mock-slide {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 8%;
+  bottom: 8%;
+  background: #fff;
+  border-radius: 10px;
+  padding: 30px 34px;
+  overflow: hidden;
+}
+.mock-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #9aabc2;
+  letter-spacing: 0.2em;
+}
+.mock-slide h3 {
+  margin: 22px 0 0;
+  font-size: clamp(20px, 2.4vw, 32px);
+  color: var(--brand-deep);
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  max-width: 70%;
+}
+.mock-lines {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 52%;
+}
+.mock-lines i {
+  height: 8px;
+  border-radius: 4px;
+  background: #e3ecf8;
+  display: block;
+}
+.mock-lines i.short {
+  width: 62%;
+}
+.mock-chart {
+  position: absolute;
+  right: 34px;
+  bottom: 26px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  height: 34%;
+  width: 26%;
+}
+.mock-chart span {
+  flex: 1;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #a9cdf5, #5b93d6);
+}
+.lock-panel {
+  position: relative;
+  z-index: 3;
+  text-align: center;
+  padding: 30px 24px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(10px);
+  border-radius: 18px;
+  box-shadow: 0 24px 50px -30px rgba(1, 22, 69, 0.55);
+  max-width: 360px;
+}
+.lock-ring {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #e9f2ff, #cfe2fb);
+  color: var(--brand);
+  display: grid;
+  place-items: center;
+  margin: 0 auto 14px;
+}
+.lock-panel h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.lock-panel p {
+  margin: 0 0 18px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.75;
+}
+.lock-tip {
+  display: block;
+  margin-top: 12px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  position: sticky;
+  top: 94px;
+}
+.action {
+  padding: 22px 22px 18px;
+  border-radius: var(--radius-lg);
+}
+.action-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.code {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  letter-spacing: 0.08em;
+}
+.title {
+  margin: 14px 0 18px;
+  font-size: 22px;
+  line-height: 1.42;
+  letter-spacing: -0.025em;
+}
+.perm {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: var(--brand-softer);
+  border: 1px solid #e3eefb;
+}
+.perm-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: #fff;
+  color: var(--brand);
+}
+.perm-icon.gold {
+  color: #8a6d0b;
+  background: #fdf7e4;
+}
+.perm-icon.gray {
+  color: var(--ink-3);
+}
+.perm-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.perm-text strong {
+  font-size: 13px;
+}
+.perm-text span {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.wide {
+  width: 100%;
+  margin-top: 16px;
+  justify-content: center;
+  height: 52px;
+  font-size: 15px;
+}
+.hint {
+  margin: 10px 0 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.vip-box {
+  margin-top: 16px;
+  padding: 14px 15px;
+  border-radius: 14px;
+  background: linear-gradient(150deg, #fffdf5, #fbf3d9);
+  border: 1px solid #f0e2b3;
+}
+.vip-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vip-line strong {
+  font-size: 13px;
+}
+.vip-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #6b4f00;
+  background: linear-gradient(135deg, #f7e6a9, #e2c069);
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+.vip-box p {
+  margin: 8px 0 10px;
+  font-size: 11.5px;
+  color: #8a7222;
+  line-height: 1.7;
+}
+.contact {
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b4f00;
+}
+.action-row {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.fav {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.fav:hover:not(:disabled) {
+  color: var(--brand);
+  border-color: #c9dcf7;
+}
+.fav:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.dl-count {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.meta-list {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.meta-list div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.meta-list span {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.meta-list b {
+  font-size: 13px;
+  letter-spacing: -0.01em;
+}
+.info {
+  margin-top: 22px;
+  padding: 24px 26px;
+}
+.info-title {
+  margin: 0 0 16px;
+  font-size: 16px;
+}
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px 20px;
+}
+.info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.info-item label {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.info-item span {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.disclaimer {
+  margin: 22px 0 0;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+  font-size: 11.5px;
+  color: var(--ink-3);
+  line-height: 1.8;
+}
+.tips {
+  padding: 20px 22px;
+}
+.tips h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.tips ol {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.9;
+}
+@media (max-width: 1000px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .side {
+    position: static;
+  }
+  .info-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+</style>

@@ -1,0 +1,269 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import bcrypt from 'bcryptjs';
+import type { Response } from 'express';
+import { ACCESS_COOKIE, buildUserContext } from '../../common/jwt-auth.guard';
+import { envBool, envNumber, envString, isProd } from '../../config/config';
+import { PrismaService } from '../../prisma/prisma.service';
+import { CaptchaService } from '../security/captcha.service';
+import { MailService } from '../security/mail.service';
+import { RateLimitService } from '../security/rate-limit.service';
+import { VerificationService } from '../security/verification.service';
+import { LoginDto, RegisterDto, ResetPasswordDto, SendEmailCodeDto } from './auth.dto';
+
+export const REFRESH_COOKIE = 'okppt_rt';
+
+const WEAK_PASSWORDS = new Set([
+  '12345678',
+  '123456789',
+  '1234567890',
+  'password',
+  'password1',
+  'qwerty123',
+  'abc12345',
+  'admin123',
+  'admin123456',
+  'iloveyou',
+  '11111111',
+  '88888888',
+  'a1234567',
+  '123qweasd',
+  'woaini1314',
+]);
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly captcha: CaptchaService,
+    private readonly verification: VerificationService,
+    private readonly mail: MailService,
+    private readonly rateLimit: RateLimitService,
+  ) {}
+
+  captchaCode() {
+    return this.captcha.create();
+  }
+
+  private async requireCaptcha(id?: string, code?: string) {
+    if (!envBool('CAPTCHA_ENABLED', true)) return;
+    if (!this.captcha.verify(id, code)) throw new BadRequestException('图形验证码不正确或已过期');
+  }
+
+  private assertPasswordStrength(password: string) {
+    if (password.length < 8 || password.length > 64) throw new BadRequestException('密码长度需为 8-64 位');
+    if (WEAK_PASSWORDS.has(password.toLowerCase())) throw new BadRequestException('该密码过于常见，请更换');
+    const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(password)).length;
+    if (classes < 3) throw new BadRequestException('密码需包含大小写字母、数字、符号中的至少三类');
+  }
+
+  async sendEmailCode(dto: SendEmailCodeDto, ip: string) {
+    await this.requireCaptcha(dto.captchaId, dto.captchaCode);
+
+    await this.rateLimit.consume('email:60s', dto.email, 1, 60, '验证码发送过于频繁');
+    await this.rateLimit.consume('email:1h', dto.email, 5, 3600, '该邮箱 1 小时内获取验证码次数过多');
+    await this.rateLimit.consume('email:ip', ip || 'unknown', 20, 3600, '当前网络获取验证码次数过多');
+
+    const existing = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    if (dto.scene === 'register' && existing) throw new ConflictException('该邮箱已注册，请直接登录');
+    if (dto.scene === 'reset' && !existing) throw new BadRequestException('该邮箱尚未注册');
+
+    const { code } = await this.verification.issue(dto.email, dto.scene, ip);
+    const result = await this.mail.sendVerificationCode(dto.email, code, dto.scene);
+    return {
+      expiresIn: 300,
+      delivered: result.delivered,
+      // 仅开发环境回传明文验证码
+      devCode: envBool('CAPTCHA_DEBUG', false) ? code : undefined,
+    };
+  }
+
+  async register(dto: RegisterDto, ip: string, res: Response) {
+    await this.requireCaptcha(dto.captchaId, dto.captchaCode);
+    this.assertPasswordStrength(dto.password);
+
+    const emailTaken = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    if (emailTaken) throw new ConflictException('该邮箱已注册');
+    const phoneTaken = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
+    if (phoneTaken) throw new ConflictException('该手机号已注册');
+
+    await this.verification.verifyAndConsume(dto.email, 'register', dto.code);
+
+    const passwordHash = await bcrypt.hash(dto.password, envNumber('BCRYPT_COST', 12));
+    const user = await this.prisma.user.create({
+      data: {
+        email: dto.email,
+        phone: dto.phone,
+        passwordHash,
+        nickname: `会员${dto.phone.slice(-4)}`,
+        status: 'active',
+      },
+    });
+    const roleUser = await this.prisma.role.findUnique({ where: { code: 'USER' } });
+    if (roleUser) await this.prisma.userRole.create({ data: { userId: user.id, roleId: roleUser.id } });
+
+    const loaded = await this.loadUser(user.id);
+    return this.issueSession(loaded, res);
+  }
+
+  async login(dto: LoginDto, ip: string, res: Response) {
+    await this.requireCaptcha(dto.captchaId, dto.captchaCode);
+    await this.rateLimit.consume('login:ip', ip || 'unknown', 10, 60, '登录请求过于频繁');
+
+    const account = dto.account.trim();
+    await this.assertNotLocked(account);
+
+    const user = await this.prisma.user.findFirst({
+      where: { OR: [{ email: account.toLowerCase() }, { phone: account }] },
+    });
+
+    const ok = user ? await bcrypt.compare(dto.password, user.passwordHash) : false;
+    await this.prisma.loginAttempt.create({ data: { ip: ip || null, account, success: ok } });
+
+    if (!user || !ok) throw new UnauthorizedException('账号或密码不正确');
+    if (user.status !== 'active') throw new ForbiddenException('账号已被禁用，请联系管理员');
+
+    await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    const loaded = await this.loadUser(user.id);
+    return this.issueSession(loaded, res);
+  }
+
+  async refresh(refreshToken: string | undefined, res: Response) {
+    if (!refreshToken) throw new UnauthorizedException('登录状态已失效，请重新登录');
+    let payload: any;
+    try {
+      payload = await this.jwt.verifyAsync(refreshToken, { secret: envString('JWT_SECRET') });
+    } catch {
+      throw new UnauthorizedException('登录状态已失效，请重新登录');
+    }
+    if (payload?.typ !== 'refresh') throw new UnauthorizedException('登录状态已失效，请重新登录');
+
+    const user = await this.prisma.user.findUnique({ where: { id: Number(payload.sub) } });
+    if (!user || user.status !== 'active') throw new UnauthorizedException('账号不可用，请重新登录');
+
+    const loaded = await this.loadUser(user.id);
+    return this.issueSession(loaded, res);
+  }
+
+  async logout(res: Response) {
+    const secure = isProd();
+    res.clearCookie(ACCESS_COOKIE, { path: '/', secure, sameSite: 'strict' });
+    res.clearCookie(REFRESH_COOKIE, { path: '/api/auth', secure, sameSite: 'strict' });
+    return { ok: true };
+  }
+
+  async requestReset(dto: any, ip: string) {
+    await this.requireCaptcha(dto.captchaId, dto.captchaCode);
+    await this.rateLimit.consume('email:60s', dto.email, 1, 60, '验证码发送过于频繁');
+    await this.rateLimit.consume('email:1h', dto.email, 5, 3600, '该邮箱 1 小时内获取验证码次数过多');
+    await this.rateLimit.consume('email:ip', ip || 'unknown', 20, 3600, '当前网络获取验证码次数过多');
+    const user = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    if (!user) throw new BadRequestException('该邮箱尚未注册');
+    const { code } = await this.verification.issue(dto.email, 'reset', ip);
+    const result = await this.mail.sendVerificationCode(dto.email, code, 'reset');
+    return {
+      expiresIn: 300,
+      delivered: result.delivered,
+      devCode: envBool('CAPTCHA_DEBUG', false) ? code : undefined,
+    };
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    this.assertPasswordStrength(dto.password);
+    const user = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    if (!user) throw new BadRequestException('该邮箱尚未注册');
+    await this.verification.verifyAndConsume(dto.email, 'reset', dto.code);
+    const passwordHash = await bcrypt.hash(dto.password, envNumber('BCRYPT_COST', 12));
+    await this.prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+    return { ok: true };
+  }
+
+  async me(user: any) {
+    return {
+      ...user,
+      vipDaysLeft: user.vipExpireAt
+        ? Math.max(0, Math.ceil((new Date(user.vipExpireAt).getTime() - Date.now()) / 86400000))
+        : null,
+    };
+  }
+
+  private async loadUser(id: number) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      include: { roles: { include: { role: { include: { permissions: true } } } } },
+    });
+    if (!user) throw new UnauthorizedException('账号不存在');
+    return user;
+  }
+
+  private async assertNotLocked(account: string) {
+    const lastSuccess = await this.prisma.loginAttempt.findFirst({
+      where: { account, success: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    const since = lastSuccess ? lastSuccess.createdAt : new Date(Date.now() - 24 * 3600 * 1000);
+    const failures = await this.prisma.loginAttempt.findMany({
+      where: { account, success: false, createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (failures.length < 5) return;
+    const last = failures[0].createdAt;
+    const lockMs = failures.length >= 10 ? 24 * 3600 * 1000 : 15 * 60 * 1000;
+    const until = last.getTime() + lockMs;
+    if (Date.now() < until) {
+      const minutes = Math.max(1, Math.ceil((until - Date.now()) / 60000));
+      throw new HttpException(`密码错误次数过多，账号已临时锁定，请 ${minutes} 分钟后重试`, 423);
+    }
+  }
+
+  private async issueSession(user: any, res: Response) {
+    const accessTtl = envNumber('JWT_ACCESS_TTL', 900);
+    const refreshTtl = envNumber('JWT_REFRESH_TTL', 604800);
+    const accessToken = await this.jwt.signAsync(
+      { sub: user.id, typ: 'access' },
+      { secret: envString('JWT_SECRET'), expiresIn: accessTtl },
+    );
+    const refreshToken = await this.jwt.signAsync(
+      { sub: user.id, typ: 'refresh' },
+      { secret: envString('JWT_SECRET'), expiresIn: refreshTtl },
+    );
+
+    const secure = isProd();
+    res.cookie(ACCESS_COOKIE, accessToken, {
+      httpOnly: true,
+      sameSite: 'strict',
+      secure,
+      path: '/',
+      maxAge: accessTtl * 1000,
+    });
+    res.cookie(REFRESH_COOKIE, refreshToken, {
+      httpOnly: true,
+      sameSite: 'strict',
+      secure,
+      path: '/api/auth',
+      maxAge: refreshTtl * 1000,
+    });
+
+    const ctx = buildUserContext(user);
+    return {
+      accessToken,
+      expiresIn: accessTtl,
+      user: {
+        ...ctx,
+        nickname: user.nickname,
+        vipDaysLeft: ctx.vipExpireAt
+          ? Math.max(0, Math.ceil((new Date(ctx.vipExpireAt).getTime() - Date.now()) / 86400000))
+          : null,
+      },
+    };
+  }
+}

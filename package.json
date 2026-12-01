@@ -1,0 +1,27 @@
+{
+  "name": "ok-ppt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "职业规划资料下载站（一期）—— Vue3 + NestJS + SQLite + 本地私有目录",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "install:all": "npm install",
+    "dev:api": "npm --workspace apps/api run start:dev",
+    "dev:web": "npm --workspace apps/web run dev",
+    "build": "npm --workspace apps/api run build && npm --workspace apps/web run build",
+    "db:migrate": "npm --workspace apps/api run db:migrate",
+    "db:seed": "npm --workspace apps/api run db:seed",
+    "db:reset": "npm --workspace apps/api run db:reset",
+    "import:catalog": "node scripts/import-catalog.mjs",
+    "preview:ppt": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/generate-previews.ps1",
+    "preview:cover": "node scripts/attach-template-previews.mjs",
+    "smoke": "node scripts/smoke-test.mjs",
+    "dev": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1"
+  }
+}

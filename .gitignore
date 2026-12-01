@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.data/
+# 业务数据、原件备份、预览图与报表均不入库（含真实姓名清单，约 6GB）
+data/
+.env
+.env.local
+*.log
+.vite/
+coverage/
+.DS_Store
+Thumbs.db

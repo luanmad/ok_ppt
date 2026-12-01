@@ -1,0 +1,12 @@
+import { Module } from '@nestjs/common';
+import { DownloadController, MaterialsController } from './materials.controller';
+import { MaterialsService } from './materials.service';
+import { DownloadQuotaService } from './download-quota.service';
+import { UserCenterController } from './user-center.controller';
+
+@Module({
+  controllers: [MaterialsController, DownloadController, UserCenterController],
+  providers: [MaterialsService, DownloadQuotaService],
+  exports: [MaterialsService, DownloadQuotaService],
+})
+export class MaterialsModule {}

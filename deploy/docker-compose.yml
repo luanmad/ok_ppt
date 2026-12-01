@@ -1,0 +1,51 @@
+# 职业规划资料站 · 一期部署编排（可选）
+# 用法：在仓库根目录执行  docker compose -f deploy/docker-compose.yml up -d --build
+# 前置：deploy/.env.production 已按 docs/部署手册.md 填好；data/ 目录已存在。
+#
+# 注意：
+# 1) 首次启动前需要初始化数据库与种子数据（见 README 与部署手册），本文件只负责常驻服务。
+# 2) 预览图生成依赖 LibreOffice/Office，不在容器内执行；请在宿主机或构建机上跑 scripts/。
+# 3) 资料原件目录以只读方式挂载，避免容器误删源文件。
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    container_name: okppt-api
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: file:/app/data/db/app.db
+      STORAGE_MODE: copy
+      MATERIALS_ROOT: /app/data/materials/ppt
+      UPLOAD_ROOT: /app/data/materials/uploads
+      PREVIEW_ROOT: /app/data/materials/preview
+      TMP_ROOT: /app/data/tmp
+      ACCEL_REDIRECT: "true"
+    volumes:
+      - ../data:/app/data
+    networks:
+      - okppt
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    container_name: okppt-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+    volumes:
+      - ../data/materials:/data/materials:ro
+    networks:
+      - okppt
+
+networks:
+  okppt:
+    driver: bridge

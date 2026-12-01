@@ -1,0 +1,34 @@
+# 职业规划资料站 · API 镜像（可选部署方式，本地开发不必使用）
+# 说明：预览图生成依赖 LibreOffice，本镜像默认不含；如需在容器内生成，
+# 请在 soffice 阶段按 docs/部署手册.md 追加安装 libreoffice + 中文字体。
+FROM node:22-bookworm-slim AS build
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+RUN npm ci --workspaces --include-workspace-root --no-audit --no-fund
+
+COPY apps/api apps/api
+RUN npm --workspace apps/api run build
+RUN cd apps/api && npx prisma generate
+
+FROM node:22-bookworm-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+ENV TZ=Asia/Shanghai
+
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=build /app/apps/api/dist ./apps/api/dist
+COPY --from=build /app/apps/api/prisma ./apps/api/prisma
+COPY --from=build /app/apps/api/package.json ./apps/api/package.json
+
+WORKDIR /app/apps/api
+EXPOSE 3000
+
+# 首次启动前需执行：npx prisma migrate deploy && npx prisma db seed
+CMD ["node", "dist/main.js"]

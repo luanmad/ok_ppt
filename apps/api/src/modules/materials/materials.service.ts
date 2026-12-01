@@ -1,0 +1,374 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { spawn } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import { envBool, envNumber, envString } from '../../config/config';
+import { buildUserContext } from '../../common/jwt-auth.guard';
+import { AuthUser } from '../../common/decorators';
+import { P } from '../../common/permissions';
+import { contentDisposition, randomToken, safeDownloadName, sha256 } from '../../common/utils';
+import { PrismaService } from '../../prisma/prisma.service';
+import { DownloadQuotaService } from './download-quota.service';
+import { RateLimitService } from '../security/rate-limit.service';
+import { StorageService } from '../storage/storage.service';
+
+export const CONTENT_TYPES: Record<string, string> = {
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.doc': 'application/msword',
+  '.pdf': 'application/pdf',
+  '.zip': 'application/zip',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+};
+
+/** 预览生成任务去重：code -> 提交时间 */
+const previewJobs = new Map<string, number>();
+
+@Injectable()
+export class MaterialsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+    private readonly rateLimit: RateLimitService,
+    private readonly quota: DownloadQuotaService,
+  ) {}
+
+  async categories() {
+    const [cats, grouped] = await Promise.all([
+      this.prisma.category.findMany({ orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }),
+      this.prisma.material.groupBy({ by: ['categoryId'], where: { status: 'enabled' }, _count: { _all: true } }),
+    ]);
+    const ownMap = new Map(grouped.map((g) => [g.categoryId, g._count._all]));
+    const childrenMap = new Map<number, number[]>();
+    for (const c of cats) {
+      if (c.parentId) {
+        const list = childrenMap.get(c.parentId) || [];
+        list.push(c.id);
+        childrenMap.set(c.parentId, list);
+      }
+    }
+    return cats.map((c) => {
+      const own = ownMap.get(c.id) || 0;
+      const childTotal = (childrenMap.get(c.id) || []).reduce((sum, id) => sum + (ownMap.get(id) || 0), 0);
+      return {
+        id: c.id,
+        name: c.name,
+        parentId: c.parentId,
+        sortOrder: c.sortOrder,
+        count: own + childTotal,
+      };
+    });
+  }
+
+  private async categoryIdsWithChildren(categoryId: number) {
+    const children = await this.prisma.category.findMany({ where: { parentId: categoryId }, select: { id: true } });
+    return [categoryId, ...children.map((c) => c.id)];
+  }
+
+  async list(query: { page: number; pageSize: number; categoryId?: number; keyword?: string; sort?: string }, user?: AuthUser) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(48, Math.max(1, Number(query.pageSize) || 24));
+    const where: any = { status: 'enabled' };
+    if (query.categoryId) where.categoryId = { in: await this.categoryIdsWithChildren(Number(query.categoryId)) };
+    if (query.keyword && query.keyword.trim()) {
+      const kw = query.keyword.trim();
+      where.OR = [{ title: { contains: kw } }, { code: { contains: kw.toUpperCase() } }, { major: { contains: kw } }];
+    }
+
+    const orderBy =
+      query.sort === 'popular'
+        ? [{ downloadCount: 'desc' as const }, { previewCount: 'desc' as const }, { id: 'asc' as const }]
+        : [{ id: 'asc' as const }];
+
+    const [total, rows] = await Promise.all([
+      this.prisma.material.count({ where }),
+      this.prisma.material.findMany({
+        where,
+        orderBy,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: { category: true, pages: { take: 1, select: { pageNo: true } } },
+      }),
+    ]);
+
+    return {
+      items: rows.map((m) => this.mapItem(m, user)),
+      total,
+      page,
+      pageSize,
+      totalPages: Math.ceil(total / pageSize) || 1,
+    };
+  }
+
+  private mapItem(m: any, user?: AuthUser) {
+    const canPreview = !!user?.permissions?.includes(P.MATERIAL_PREVIEW);
+    const hasPreview = Array.isArray(m.pages) ? m.pages.length > 0 : m.pageCount > 0;
+    return {
+      code: m.code,
+      title: m.title,
+      categoryId: m.categoryId,
+      categoryName: m.category?.name || '',
+      major: m.major || '',
+      ext: m.ext,
+      fileSize: m.fileSize,
+      pageCount: m.pageCount,
+      downloadCount: m.downloadCount,
+      previewCount: m.previewCount,
+      hasPreview,
+      canPreview,
+      coverUrl: canPreview && hasPreview ? `/api/materials/${m.code}/pages/1` : null,
+    };
+  }
+
+  async detail(code: string, user?: AuthUser) {
+    const m = await this.prisma.material.findUnique({
+      where: { code },
+      include: { category: true, pages: { orderBy: { pageNo: 'asc' } } },
+    });
+    if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
+
+    const canPreview = !!user?.permissions?.includes(P.MATERIAL_PREVIEW);
+    const canDownload = !!user?.permissions?.includes(P.MATERIAL_DOWNLOAD);
+    const isVip = canDownload;
+    const freeLimit = envNumber('FREE_PREVIEW_PAGES', 10);
+    const hasPreview = m.pages.length > 0;
+    const visiblePages = canPreview ? (isVip ? m.pages : m.pages.slice(0, freeLimit)) : [];
+    const isFavorite = user
+      ? !!(await this.prisma.favorite.findUnique({ where: { userId_materialId: { userId: user.id, materialId: m.id } } }))
+      : false;
+
+    if (user && canPreview) {
+      this.prisma.material
+        .update({ where: { id: m.id }, data: { previewCount: { increment: 1 } } })
+        .catch(() => undefined);
+    }
+
+    return {
+      code: m.code,
+      title: m.title,
+      categoryId: m.categoryId,
+      categoryName: m.category?.name || '',
+      major: m.major || '',
+      ext: m.ext,
+      fileSize: m.fileSize,
+      pageCount: m.pageCount,
+      downloadCount: m.downloadCount,
+      previewCount: m.previewCount,
+      createdAt: m.createdAt,
+      hasPreview,
+      canPreview,
+      canDownload,
+      isVip,
+      previewLimit: isVip ? null : freeLimit,
+      previewTotal: m.pages.length,
+      lockedPreviewPages: hasPreview && !isVip ? Math.max(0, m.pages.length - freeLimit) : 0,
+      isFavorite,
+      locked: !canPreview,
+      pages: visiblePages.map((p) => ({
+        pageNo: p.pageNo,
+        url: `/api/materials/${m.code}/pages/${p.pageNo}`,
+        width: p.width,
+        height: p.height,
+      })),
+    };
+  }
+
+  async page(code: string, pageNo: number, user: AuthUser, ip: string) {
+    await this.rateLimit.consume('preview:ip', ip || 'unknown', 600, 60, '预览请求过于频繁');
+    const m = await this.prisma.material.findUnique({
+      where: { code },
+      include: { pages: { where: { pageNo: Number(pageNo) } } },
+    });
+    if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
+    const isVip = !!user?.permissions?.includes(P.MATERIAL_DOWNLOAD);
+    const freeLimit = envNumber('FREE_PREVIEW_PAGES', 10);
+    if (!isVip && Number(pageNo) > freeLimit) {
+      throw new ForbiddenException(`普通用户最多预览前 ${freeLimit} 页，开通 VIP 可查看全部`);
+    }
+    const pageRow = m.pages[0];
+    if (!pageRow) throw new NotFoundException('该页预览图尚未生成');
+    if (!this.storage.previewExists(pageRow.imageKey)) throw new NotFoundException('该页预览图尚未生成');
+    return {
+      absPath: this.storage.readPreview(pageRow.imageKey),
+      imageKey: pageRow.imageKey,
+      material: m,
+      user,
+    };
+  }
+
+  async createDownloadTicket(code: string, user: AuthUser, ip: string) {
+    if (!envBool('FEATURE_DOWNLOAD', true)) throw new ForbiddenException('下载功能暂未开放');
+    await this.quota.assertCanDownload(user.id);
+    await this.rateLimit.consume('download:user', String(user.id), envNumber('DOWNLOAD_HOURLY_LIMIT', 60), 3600, '下载过于频繁');
+
+    const m = await this.prisma.material.findUnique({ where: { code } });
+    if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
+    if (!this.storage.exists(this.storage.resolveMaterialPath(m.fileKey))) {
+      throw new NotFoundException('原始文件缺失，请联系管理员');
+    }
+
+    const token = randomToken(32);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    await this.prisma.downloadToken.create({
+      data: {
+        tokenHash: sha256(token, envString('JWT_SECRET')),
+        userId: user.id,
+        materialId: m.id,
+        expiresAt,
+        ip: ip || null,
+      },
+    });
+    return {
+      url: `/api/download/${token}`,
+      expiresAt,
+      expiresIn: 300,
+      fileName: safeDownloadName(m.code, m.title, m.ext),
+    };
+  }
+
+  async createBulkTickets(codes: string[], user: AuthUser, ip: string) {
+    if (!user.permissions.includes(P.MATERIAL_DOWNLOAD_BULK)) throw new ForbiddenException('当前账号不支持批量下载');
+    if (!envBool('FEATURE_DOWNLOAD', true)) throw new ForbiddenException('下载功能暂未开放');
+    const list = (codes || []).slice(0, 10);
+    if (list.length === 0) throw new BadRequestException('请选择要下载的资料');
+    const results: Array<Record<string, unknown>> = [];
+    for (const code of list) results.push({ code, ...(await this.createDownloadTicket(code, user, ip)) });
+    return { items: results };
+  }
+
+  /** 一次性令牌兑换：校验用户/VIP 有效期/资料状态 → 返回发文件所需信息 */
+  async redeem(token: string, ip: string) {
+    const hash = sha256(token, envString('JWT_SECRET'));
+    const record = await this.prisma.downloadToken.findUnique({ where: { tokenHash: hash } });
+    if (!record) throw new NotFoundException('下载链接无效');
+    if (record.expiresAt < new Date()) throw new BadRequestException('下载链接已过期，请重新发起下载');
+
+    const [user, material] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: record.userId },
+        include: { roles: { include: { role: { include: { permissions: true } } } } },
+      }),
+      this.prisma.material.findUnique({ where: { id: record.materialId } }),
+    ]);
+    if (!material || material.status !== 'enabled') throw new NotFoundException('资料已下架');
+    if (!user || user.status !== 'active') throw new ForbiddenException('账号状态异常');
+    if (user.downloadDisabled) throw new ForbiddenException('下载功能已被管理员冻结，请联系客服');
+
+    const ctx = buildUserContext(user);
+    if (!ctx.permissions.includes(P.MATERIAL_DOWNLOAD)) throw new ForbiddenException('VIP 已过期或未开通，无法下载');
+
+    const prepared = await this.quota.prepare(record.userId);
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.downloadToken.updateMany({
+        where: { id: record.id, usedAt: null },
+        data: { usedAt: new Date(), ip: ip || null },
+      });
+      if (claimed.count === 0) throw new BadRequestException('下载链接已使用，请重新发起下载');
+
+      // 与令牌核销放在同一事务：额度不足时令牌不消耗，额度也不会被重复扣
+      await this.quota.consumeInTx(tx, record.userId, prepared);
+
+      await tx.downloadLog.create({
+        data: { userId: record.userId, materialId: record.materialId, ip: ip || null },
+      });
+      await tx.material.update({ where: { id: material.id }, data: { downloadCount: { increment: 1 } } });
+    });
+
+    // 风险检测失败不能影响用户下载
+    this.quota.detectRisk(record.userId).catch(() => undefined);
+
+    const absPath = this.storage.readMaterial(material.fileKey);
+    return {
+      absPath,
+      fileKey: material.fileKey,
+      fileName: safeDownloadName(material.code, material.title, material.ext),
+      contentType: CONTENT_TYPES[material.ext] || 'application/octet-stream',
+      disposition: contentDisposition(safeDownloadName(material.code, material.title, material.ext)),
+      accelUri: this.storage.accelUri(material.fileKey),
+    };
+  }
+
+  /** 按需生成预览：后台调用本机渲染脚本（Windows=PowerPoint，Linux=LibreOffice 待接） */
+  async requestPreview(code: string) {
+    const m = await this.prisma.material.findUnique({
+      where: { code },
+      include: { pages: { take: 1, select: { pageNo: true } } },
+    });
+    if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
+    if (m.pages.length > 0) return { queued: false, reason: 'ready', message: '预览图已就绪，请刷新页面' };
+    if (previewJobs.has(code)) return { queued: false, reason: 'running', message: '预览图正在生成，请稍后刷新' };
+
+    const projectRoot =
+      envString('PROJECT_ROOT', '') ||
+      [process.cwd(), path.resolve(process.cwd(), '../..'), path.resolve(process.cwd(), '..')].find((p) =>
+        fs.existsSync(path.join(p, 'scripts', 'export-previews.py')),
+      ) ||
+      path.resolve(process.cwd(), '../..');
+    const script = path.join(projectRoot, 'scripts', 'export-previews.py');
+    const python = envString('PYTHON_BIN', 'python');
+    const child = spawn(python, [script, '--codes', code, '--max-pages', '200'], {
+      cwd: projectRoot,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.on('error', () => previewJobs.delete(code));
+    child.on('exit', () => previewJobs.delete(code));
+    child.unref();
+    previewJobs.set(code, Date.now());
+    return { queued: true, reason: 'queued', message: '已提交后台生成，通常 10–40 秒完成，请稍后刷新' };
+  }
+
+  async toggleFavorite(code: string, user: AuthUser) {
+    const m = await this.prisma.material.findUnique({ where: { code } });
+    if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
+    const existing = await this.prisma.favorite.findUnique({
+      where: { userId_materialId: { userId: user.id, materialId: m.id } },
+    });
+    if (existing) {
+      await this.prisma.favorite.delete({ where: { id: existing.id } });
+      return { favorited: false };
+    }
+    await this.prisma.favorite.create({ data: { userId: user.id, materialId: m.id } });
+    return { favorited: true };
+  }
+
+  async myFavorites(user: AuthUser) {
+    const rows = await this.prisma.favorite.findMany({
+      where: { userId: user.id, material: { status: 'enabled' } },
+      orderBy: { createdAt: 'desc' },
+      include: { material: { include: { category: true } } },
+      take: 100,
+    });
+    return rows.map((r) => this.mapItem(r.material, user));
+  }
+
+  async myDownloads(user: AuthUser) {
+    const rows = await this.prisma.downloadLog.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: 'desc' },
+      include: { material: true },
+      take: 50,
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      code: r.material.code,
+      title: r.material.title,
+      ext: r.material.ext,
+      createdAt: r.createdAt,
+      fileSize: r.material.fileSize,
+    }));
+  }
+
+  async myDownloadQuota(user: AuthUser) {
+    return this.quota.getSummary(user.id);
+  }
+}
