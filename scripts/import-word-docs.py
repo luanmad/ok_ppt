@@ -59,23 +59,26 @@ if not CATALOG_ROOT.exists():
 UPLOAD_DOCS = (ROOT / 'apps' / 'api' / ENV.get('UPLOAD_ROOT', '../../data/materials/uploads')).resolve() / 'docs'
 
 
+BRAND_RE = re.compile(r'[\s\-—_·•.]*(?:小[\s.·•]*轩[\s.·•]*素[\s.·•]*材|xx[\s.·•]*素材)', re.I)
+
+
 def norm_name(filename: str) -> str:
     n = Path(filename).stem
     n = re.sub(r'^【\d+页】', '', n)
-    n = re.sub(r'--\s*(小轩素材|xx素材|精选素材|精选|素材)$', '', n, flags=re.I)
+    n = BRAND_RE.sub('', n)
+    n = re.sub(r'\s*[（(]\s*\d+\s*[）)]\s*$', '', n)
     n = re.sub(r'\d+字数', '', n)
     n = re.sub(r'（\s*副本\s*）|\(\s*副本\s*\)', '', n)
-    n = re.sub(r'最新|精选|大学生|职业生涯规划书|职业规划书|职业规划|范文|模板|通用', '', n)
+    n = re.sub(r'最新|精选|大学生|职业生涯规划书|职业规划书|职业规划|职业生活规划书|范文|模板|通用', '', n)
     return re.sub(r'[^\w\u4e00-\u9fff]', '', n)
 
 
 def clean_title(filename: str) -> str:
     n = Path(filename).stem
     n = re.sub(r'^【\d+页】', '', n)
-    n = re.sub(r'(小轩素材|xx素材)', '', n, flags=re.I)
+    n = BRAND_RE.sub('', n)
     n = re.sub(r'\s*(?:--|——|__)\s*(?:精选素材|精选|素材)$', '', n, flags=re.I)
     n = re.sub(r'\d+字数', '', n)
-    n = re.sub(r'\s*(?:--|——|__)\s*$', '', n)
     n = re.sub(r'\s+', ' ', n)
     n = n.strip(' -_—–.')
     return n[:120] or Path(filename).stem[:120]
@@ -261,7 +264,7 @@ def render(pdf: Path, out_dir: Path, width: int, max_pages: int, quality: int):
 
 def load_ppt_rows(conn):
     rows = conn.execute(
-        "SELECT code,title,category_id,major,source_rel_path,ext FROM materials "
+        "SELECT id,code,title,category_id,major,source_rel_path,ext FROM materials "
         "WHERE status='enabled' AND ext IN ('.ppt','.pptx') AND source_rel_path IS NOT NULL"
     ).fetchall()
     by_folder = defaultdict(list)
@@ -305,10 +308,10 @@ def insert_material(conn, code, title, original, source_rel, ppt, file_key, file
     conn.execute(
         """INSERT INTO materials
         (code,title,category_id,file_key,file_size,ext,page_count,status,download_count,preview_count,
-         original_title,source_rel_path,major,updated_at)
-        VALUES (?,?,?,?,?,?,?,'enabled',0,0,?,?,?,datetime('now'))""",
+         original_title,source_rel_path,major,related_id,updated_at)
+        VALUES (?,?,?,?,?,?,?,'enabled',0,0,?,?,?,?,datetime('now'))""",
         (code, title, ppt['category_id'], file_key, file_size, ext, page_count,
-         original, source_rel, ppt['major']),
+         original, source_rel, ppt['major'], ppt['id']),
     )
     material_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
     conn.executemany(
@@ -375,9 +378,10 @@ def main():
     result = {'ok': 0, 'skip': 0, 'error': 0}
     errors = []
     started = time.time()
+    next_code = next_doc_code(conn)
 
     for i, (position, src, rel, ppt) in enumerate(paired, 1):
-        code = f'DOC{position:05d}'
+        code = f'DOC{next_code + i - 1:05d}'
         title = clean_title(src.name) or clean_title(Path(ppt['source_rel_path']).name)
         ext = src.suffix.lower()
         dest = UPLOAD_DOCS / f'{code}{ext}'

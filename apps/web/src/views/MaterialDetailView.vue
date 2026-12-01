@@ -44,11 +44,22 @@
                   <path d="M12 8v4.5l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
                 </svg>
               </div>
-              <h3>预览图正在生成</h3>
+              <h3>{{ genError ? '预览生成失败' : generating ? '正在生成预览图' : '预览图正在生成' }}</h3>
               <p v-if="detail.docVipOnly">该 Word 文档的预览图由导入流程生成，请联系站点管理员重新导入。</p>
-              <p v-else>这份资料还没有导出预览图。系统会在后台自动转码，通常 10–40 秒完成；也可以手动触发一次。</p>
-              <button v-if="!detail.docVipOnly" class="pill primary gen-btn" :disabled="requesting" @click="requestGen">
-                {{ requesting ? '已提交，正在生成…' : '立即生成预览' }}
+              <p v-else-if="genError" class="gen-error">{{ genError }}</p>
+              <p v-else>这份资料还没有导出预览图。系统会在后台自动转码，通常 20–60 秒完成；也可以手动触发一次。</p>
+              <div v-if="!detail.docVipOnly && (generating || genError)" class="gen-progress">
+                <div class="gen-track"><i :style="{ width: genProgress + '%' }"></i></div>
+                <div class="gen-meta">
+                  <span>{{ genStageText }}</span>
+                  <b class="num">{{ Math.round(genProgress) }}%</b>
+                </div>
+                <div v-if="genTotal" class="gen-meta sub">
+                  <span>已渲染 {{ genDone }} / {{ genTotal }} 页</span>
+                </div>
+              </div>
+              <button v-if="!detail.docVipOnly" class="pill primary gen-btn" :disabled="requesting || generating" @click="requestGen">
+                {{ generating ? '正在生成…' : genError ? '重新生成' : '立即生成预览' }}
               </button>
             </div>
 
@@ -188,6 +199,41 @@
             <div><span>大小</span><b class="num">{{ detail ? formatSize(detail.fileSize) : '—' }}</b></div>
             <div><span>格式</span><b>{{ (detail?.ext || 'ppt').toUpperCase().replace('.', '') }}</b></div>
           </div>
+
+          <div v-if="detail?.relatedDocs?.length" class="related">
+            <div class="related-head">
+              <strong>配套 Word</strong>
+              <span class="num">{{ detail.relatedDocs.length }} 份</span>
+            </div>
+            <RouterLink v-for="doc in detail.relatedDocs" :key="doc.code" :to="doc.url" class="related-item">
+              <span class="related-icon">W</span>
+              <span class="related-info">
+                <b>{{ doc.title }}</b>
+                <em class="num">{{ doc.code }} · {{ formatSize(doc.fileSize) }} · {{ doc.pageCount }} 页</em>
+              </span>
+              <span class="related-state" :class="{ locked: !doc.canDownload }">
+                {{ doc.canDownload ? '可下载' : 'VIP 可下载' }}
+              </span>
+            </RouterLink>
+            <p class="related-tip">点击进入 Word 详情页，VIP 可在线预览并下载原件。</p>
+          </div>
+
+          <div v-else-if="detail && detail.ext !== '.doc' && detail.ext !== '.docx'" class="related empty">
+            <div class="related-head"><strong>配套 Word</strong><span>暂无</span></div>
+            <p class="related-tip">这份 PPT 暂未收录对应的 Word 文档。</p>
+          </div>
+
+          <div v-if="detail?.relatedPpt" class="related">
+            <div class="related-head"><strong>配套 PPT</strong><span>1 份</span></div>
+            <RouterLink :to="detail.relatedPpt.url" class="related-item">
+              <span class="related-icon ppt">P</span>
+              <span class="related-info">
+                <b>{{ detail.relatedPpt.title }}</b>
+                <em class="num">{{ detail.relatedPpt.code }} · {{ detail.relatedPpt.pageCount }} 页</em>
+              </span>
+              <span class="related-state">查看</span>
+            </RouterLink>
+          </div>
         </div>
 
         <div class="tips card">
@@ -223,8 +269,25 @@ const current = ref(0);
 const loading = ref(true);
 const downloading = ref(false);
 const requesting = ref(false);
+const generating = ref(false);
+const genProgress = ref(0);
+const genDone = ref(0);
+const genTotal = ref(0);
+const genError = ref('');
+const genStage = ref('queued');
 let pollTimer: any = null;
 let pollCount = 0;
+
+const genStageText = computed(() => {
+  const map: Record<string, string> = {
+    queued: '任务排队中',
+    exporting: '正在转换 PPT 为 PDF',
+    rendering: '正在逐页生成预览图',
+    saving: '正在保存预览记录',
+    done: '生成完成',
+  };
+  return map[genStage.value] || '正在处理';
+});
 
 const previewScope = computed(() =>
   detail.value?.previewLimit ? `前 ${detail.value.previewLimit} 页` : '全部页面',
@@ -269,11 +332,25 @@ async function load() {
 async function requestGen() {
   if (!detail.value) return;
   requesting.value = true;
+  generating.value = true;
+  genError.value = '';
+  genProgress.value = 3;
+  genDone.value = 0;
+  genTotal.value = detail.value.pageCount || 0;
+  genStage.value = 'queued';
   try {
     const r = await api.requestPreview(detail.value.code);
+    if (r?.reason === 'ready') {
+      await load();
+      genProgress.value = 100;
+      generating.value = false;
+      ElMessage.success('预览图已就绪');
+      return;
+    }
     ElMessage.success(r?.message || '已提交后台生成，请稍候');
     startPoll();
   } catch (e: any) {
+    generating.value = false;
     if (e?.response?.status === 401) {
       router.push({ path: '/login', query: { redirect: route.fullPath } });
     } else {
@@ -290,21 +367,46 @@ function startPoll() {
   pollTimer = setInterval(async () => {
     pollCount += 1;
     try {
-      const d = await api.material(String(route.params.code));
-      if (d.hasPreview && Array.isArray(d.pages) && d.pages.length) {
-        detail.value = d;
-        pages.value = d.pages;
-        current.value = 0;
+      const s = await api.previewStatus(String(route.params.code));
+      if (s?.total) genTotal.value = s.total;
+      if (s?.done) genDone.value = s.done;
+      if (s?.stage) genStage.value = s.stage;
+      if (typeof s?.progress === 'number') {
+        genProgress.value = Math.max(genProgress.value, Math.min(99, s.progress));
+      }
+      if (s?.status === 'done') {
         stopPoll();
-        ElMessage.success('预览图已生成，共 ' + d.pages.length + ' 页');
-      } else if (pollCount >= 8) {
+        genProgress.value = 100;
+        genStage.value = 'done';
+        await load();
+        ElMessage.success(s.message || '预览图已生成');
+        setTimeout(() => {
+          generating.value = false;
+        }, 800);
+        return;
+      }
+      if (s?.status === 'failed') {
         stopPoll();
-        ElMessage.info('仍在生成中，稍后刷新页面即可查看');
+        generating.value = false;
+        genError.value = s.message || '预览生成失败，请重新生成';
+        ElMessage.error(genError.value);
+        return;
+      }
+      if (s?.status === 'running') {
+        genProgress.value = Math.max(genProgress.value, 6);
+      }
+      if (pollCount >= 150) {
+        stopPoll();
+        generating.value = false;
+        ElMessage.info('生成时间较长，可稍后刷新页面查看');
       }
     } catch {
-      if (pollCount >= 8) stopPoll();
+      if (pollCount >= 150) {
+        stopPoll();
+        generating.value = false;
+      }
     }
-  }, 4000);
+  }, 1200);
 }
 
 function stopPoll() {
@@ -549,6 +651,39 @@ onUnmounted(stopPoll);
   height: 44px;
   padding: 0 22px;
   font-size: 13.5px;
+}
+.gen-error {
+  color: #b42318 !important;
+}
+.gen-progress {
+  width: min(420px, 100%);
+  margin: 18px auto 0;
+  text-align: left;
+}
+.gen-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #e9eef5;
+  overflow: hidden;
+}
+.gen-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2f6fed, #4da3ff);
+  transition: width 0.35s ease;
+}
+.gen-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.gen-meta.sub {
+  margin-top: 2px;
+  opacity: 0.8;
 }
 .preview-lock {
   margin-top: 14px;
@@ -868,6 +1003,86 @@ onUnmounted(stopPoll);
 .meta-list b {
   font-size: 13px;
   letter-spacing: -0.01em;
+}
+.related {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+.related-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.related-head strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+.related-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px;
+  margin: 0 -8px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  transition: background 0.2s ease;
+}
+.related-item:hover {
+  background: #f5f8fd;
+}
+.related-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: #eaf2ff;
+  color: #2f6fed;
+  font-size: 12px;
+  font-weight: 700;
+  flex: none;
+}
+.related-icon.ppt {
+  background: #fff0e7;
+  color: #d8571c;
+}
+.related-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.related-info b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.related-info em {
+  font-style: normal;
+  color: var(--ink-3);
+  font-size: 10.5px;
+}
+.related-state {
+  flex: none;
+  font-size: 10.5px;
+  color: #2f6fed;
+}
+.related-state.locked {
+  color: #a06a12;
+}
+.related-tip {
+  margin: 6px 0 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.6;
 }
 .info {
   margin-top: 22px;

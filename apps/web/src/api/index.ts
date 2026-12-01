@@ -63,6 +63,9 @@ export const api = {
   requestPreview: (code: string) =>
     http.post<{ data: any }>(`/materials/${code}/preview-request`).then((r) => r.data.data),
 
+  previewStatus: (code: string) =>
+    http.get<{ data: any }>(`/materials/${code}/preview-status`).then((r) => r.data.data),
+
   toggleFavorite: (code: string) =>
     http.post<{ data: { favorited: boolean } }>(`/materials/${code}/favorite`).then((r) => r.data.data),
 

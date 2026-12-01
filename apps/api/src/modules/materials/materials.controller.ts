@@ -69,6 +69,12 @@ export class MaterialsController {
     return this.materials.requestPreview(code.toUpperCase());
   }
 
+  @Get(':code/preview-status')
+  @RequirePermissions(P.MATERIAL_PREVIEW)
+  previewStatus(@Param('code') code: string) {
+    return this.materials.previewStatus(code.toUpperCase());
+  }
+
   @Post(':code/download')
   @HttpCode(200)
   @RequirePermissions(P.MATERIAL_DOWNLOAD)

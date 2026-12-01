@@ -34,6 +34,24 @@ export const CONTENT_TYPES: Record<string, string> = {
 /** 预览生成任务去重：code -> 提交时间 */
 const previewJobs = new Map<string, number>();
 
+/** 预览脚本所在的项目根目录 */
+function projectRoot() {
+  return (
+    envString('PROJECT_ROOT', '') ||
+    [process.cwd(), path.resolve(process.cwd(), '../..'), path.resolve(process.cwd(), '..')].find((p) =>
+      fs.existsSync(path.join(p, 'scripts', 'export-previews.py')),
+    ) ||
+    path.resolve(process.cwd(), '../..')
+  );
+}
+
+/** 渲染脚本写入的实时进度文件 */
+function previewProgressFile(code: string) {
+  const dir = path.join(projectRoot(), 'data', 'tmp', 'preview-progress');
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${code}.json`);
+}
+
 @Injectable()
 export class MaterialsService {
   constructor(
@@ -138,7 +156,16 @@ export class MaterialsService {
   async detail(code: string, user?: AuthUser) {
     const m = await this.prisma.material.findUnique({
       where: { code },
-      include: { category: true, pages: { orderBy: { pageNo: 'asc' } } },
+      include: {
+        category: true,
+        pages: { orderBy: { pageNo: 'asc' } },
+        related: { select: { code: true, title: true, ext: true, fileSize: true, pageCount: true } },
+        relatedBy: {
+          where: { status: 'enabled' },
+          orderBy: { code: 'asc' },
+          select: { code: true, title: true, ext: true, fileSize: true, pageCount: true },
+        },
+      },
     });
     if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
 
@@ -201,6 +228,17 @@ export class MaterialsService {
         width: p.width,
         height: p.height,
       })),
+      relatedDocs: m.relatedBy.map((d) => ({
+        ...d,
+        canDownload: isVip,
+        url: `/material/${d.code}`,
+      })),
+      relatedPpt: m.related
+        ? {
+            ...m.related,
+            url: `/material/${m.related.code}`,
+          }
+        : null,
     };
   }
 
@@ -336,7 +374,7 @@ export class MaterialsService {
     };
   }
 
-  /** 按需生成预览：后台调用本机渲染脚本（Windows=PowerPoint，Linux=LibreOffice 待接） */
+  /** 按需生成预览：后台调用本机渲染脚本（LibreOffice 优先，PowerPoint 回退） */
   async requestPreview(code: string) {
     const m = await this.prisma.material.findUnique({
       where: { code },
@@ -349,25 +387,100 @@ export class MaterialsService {
     if (m.pages.length > 0) return { queued: false, reason: 'ready', message: '预览图已就绪，请刷新页面' };
     if (previewJobs.has(code)) return { queued: false, reason: 'running', message: '预览图正在生成，请稍后刷新' };
 
-    const projectRoot =
-      envString('PROJECT_ROOT', '') ||
-      [process.cwd(), path.resolve(process.cwd(), '../..'), path.resolve(process.cwd(), '..')].find((p) =>
-        fs.existsSync(path.join(p, 'scripts', 'export-previews.py')),
-      ) ||
-      path.resolve(process.cwd(), '../..');
-    const script = path.join(projectRoot, 'scripts', 'export-previews.py');
+    const root = projectRoot();
+    const script = path.join(root, 'scripts', 'export-previews.py');
+    const progress = previewProgressFile(code);
+    try {
+      fs.rmSync(progress, { force: true });
+    } catch {
+      /* ignore */
+    }
     const python = envString('PYTHON_BIN', 'python');
-    const child = spawn(python, [script, '--codes', code, '--max-pages', '200'], {
-      cwd: projectRoot,
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
+    const child = spawn(
+      python,
+      [script, '--codes', code, '--max-pages', '200', '--progress-file', progress],
+      {
+        cwd: root,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      },
+    );
+    child.on('error', (e) => {
+      previewJobs.delete(code);
+      try {
+        fs.writeFileSync(
+          progress,
+          JSON.stringify({
+            stage: 'error',
+            progress: 0,
+            done: 0,
+            total: 0,
+            error: `预览进程启动失败：${e.message}`,
+            updatedAt: Date.now(),
+          }),
+        );
+      } catch {
+        /* ignore */
+      }
     });
-    child.on('error', () => previewJobs.delete(code));
     child.on('exit', () => previewJobs.delete(code));
     child.unref();
     previewJobs.set(code, Date.now());
-    return { queued: true, reason: 'queued', message: '已提交后台生成，通常 10–40 秒完成，请稍后刷新' };
+    return { queued: true, reason: 'queued', message: '已提交后台生成，预计 20–60 秒完成' };
+  }
+
+  /** 查询预览生成进度：给前端进度条轮询，不依赖刷新详情页 */
+  async previewStatus(code: string) {
+    const m = await this.prisma.material.findUnique({
+      where: { code },
+      select: { code: true, ext: true, pageCount: true, _count: { select: { pages: true } } },
+    });
+    if (!m) throw new NotFoundException('资料不存在或已下架');
+    const pages = m._count.pages;
+    let progress: any = null;
+    try {
+      progress = JSON.parse(fs.readFileSync(previewProgressFile(code), 'utf8'));
+    } catch {
+      progress = null;
+    }
+    const fresh = progress && Date.now() - Number(progress.updatedAt || 0) < 30 * 60 * 1000;
+
+    if (pages > 0) {
+      return {
+        status: 'done',
+        progress: 100,
+        done: pages,
+        total: m.pageCount || pages,
+        message: `预览图已生成，共 ${pages} 页`,
+      };
+    }
+    if (fresh && progress.stage === 'error') {
+      return {
+        status: 'failed',
+        progress: 0,
+        done: 0,
+        total: m.pageCount || 0,
+        message: progress.error || '预览生成失败，请重新生成',
+      };
+    }
+    if (previewJobs.has(code) || (fresh && progress.stage !== 'done')) {
+      return {
+        status: 'running',
+        progress: fresh ? Number(progress.progress) || 5 : 5,
+        done: fresh ? Number(progress.done) || 0 : 0,
+        total: (fresh && Number(progress.total)) || m.pageCount || 0,
+        stage: fresh ? progress.stage : 'queued',
+        message: '正在生成预览图',
+      };
+    }
+    return {
+      status: 'idle',
+      progress: 0,
+      done: 0,
+      total: m.pageCount || 0,
+      message: '尚未生成预览图',
+    };
   }
 
   async toggleFavorite(code: string, user: AuthUser) {

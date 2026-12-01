@@ -1,5 +1,6 @@
-"""用本机 PowerPoint 把整本 PPT 导出 PDF，再逐页渲染为预览图。
+"""把整本 PPT 导出 PDF，再逐页渲染为预览图。
 
+优先使用 LibreOffice（无需 Office 激活，适合服务器/本机），找不到时回退 PowerPoint。
 特点：
   - 一次性导出 PDF（比逐页 Export 快很多），PyMuPDF 批量栅格化；
   - 生成全部页（默认上限 200 页，覆盖站内最长 120 页的模板），供 VIP 查看全本；普通用户由接口限制 10 页；
@@ -13,10 +14,13 @@
   python scripts/export-previews.py --covered --force     # 强制重做
 """
 import argparse
+import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -55,6 +59,32 @@ def safe_name(code: str):
     return ''.join(ch for ch in code if ch.isalnum() or ch in '-_')
 
 
+def write_progress(p, stage: str, progress: float, done: int = 0, total: int = 0, error=None):
+    if not p:
+        return
+    try:
+        p = Path(p)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix('.tmp')
+        tmp.write_text(
+            json.dumps(
+                {
+                    'stage': stage,
+                    'progress': round(max(0, min(100, progress)), 1),
+                    'done': done,
+                    'total': total,
+                    'error': error,
+                    'updatedAt': int(time.time() * 1000),
+                },
+                ensure_ascii=False,
+            ),
+            encoding='utf-8',
+        )
+        os.replace(tmp, p)
+    except Exception:
+        pass
+
+
 PPT = None
 
 
@@ -66,7 +96,26 @@ def get_ppt():
     return PPT
 
 
-def export_pdf(src: Path, pdf: Path):
+SOFFICE_CANDIDATES = [
+    os.environ.get('SOFFICE_BIN', ''),
+    r'C:\Program Files\LibreOffice\program\soffice.exe',
+    r'C:\Program Files (x86)\LibreOffice\program\soffice.exe',
+    '/usr/bin/soffice',
+    '/usr/local/bin/soffice',
+    '/opt/libreoffice/program/soffice',
+]
+
+
+def find_soffice():
+    for p in SOFFICE_CANDIDATES:
+        if not p:
+            continue
+        if Path(p).exists():
+            return str(p)
+    return shutil.which('soffice') or shutil.which('libreoffice')
+
+
+def export_pdf_powerpoint(src: Path, pdf: Path):
     app = get_ppt()
     pres = app.Presentations.Open(str(src), True, False, False)
     try:
@@ -82,7 +131,43 @@ def export_pdf(src: Path, pdf: Path):
         pres.Close()
 
 
-def render(pdf: Path, out_dir: Path, width: int, max_pages: int, quality: int):
+def export_pdf(src: Path, pdf: Path):
+    """优先 LibreOffice；失败或无安装时回退 PowerPoint COM。"""
+    soffice = find_soffice()
+    if soffice:
+        with tempfile.TemporaryDirectory(prefix='lo-out-', dir=str(TMP_PDF)) as out_dir:
+            profile = Path(out_dir) / 'profile'
+            cmd = [
+                soffice,
+                '--headless',
+                f'-env:UserInstallation={profile.as_uri()}',
+                '--convert-to',
+                'pdf',
+                '--outdir',
+                out_dir,
+                str(src),
+            ]
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+                targets = sorted(Path(out_dir).glob('*.pdf'))
+                if proc.returncode != 0 or not targets:
+                    raise RuntimeError((proc.stderr or proc.stdout or 'LibreOffice 导出 PDF 失败').strip()[:300])
+                if pdf.exists():
+                    pdf.unlink()
+                shutil.move(str(targets[0]), str(pdf))
+                return
+            except Exception as e:
+                # 保留 LibreOffice 的错误，若本机有 PowerPoint 再尝试一次
+                last_error = e
+    else:
+        last_error = RuntimeError('未找到 LibreOffice')
+    try:
+        export_pdf_powerpoint(src, pdf)
+    except Exception:
+        raise last_error
+
+
+def render(pdf: Path, out_dir: Path, width: int, max_pages: int, quality: int, on_page=None):
     doc = pymupdf.open(str(pdf))
     try:
         n = doc.page_count
@@ -95,23 +180,32 @@ def render(pdf: Path, out_dir: Path, width: int, max_pages: int, quality: int):
             file = out_dir / f'p{i + 1}.jpg'
             img.save(file, 'JPEG', quality=quality, optimize=True)
             pages.append({'pageNo': i + 1, 'width': img.width, 'height': img.height})
+            if on_page:
+                on_page(i + 1, min(n, max_pages))
         return n, pages
     finally:
         doc.close()
 
 
-def process(row, width, max_pages, quality, force, conn):
+def process(row, width, max_pages, quality, force, conn, progress_file=None):
     code, file_key, ext, page_count = row['code'], row['file_key'], row['ext'], row['page_count']
+
+    def report(stage, progress, done=0, total=0, error=None):
+        write_progress(progress_file, stage, progress, done, total, error)
+
     src = abs_path(file_key)
     out_dir = PREVIEW_ROOT / safe_name(code)
     if not src.exists():
+        report('error', 0, error='源文件不存在')
         return 'missing-file', 0
     if ext not in ('.ppt', '.pptx'):
+        report('error', 0, error='不是 PPT 文件')
         return 'skip-ext', 0
 
     existing = sorted(out_dir.glob('p*.jpg')) if out_dir.exists() else []
     page_row = conn.execute('SELECT count(*) FROM material_pages WHERE material_id=(SELECT id FROM materials WHERE code=?)', (code,)).fetchone()[0]
     if not force and existing and page_count > 0 and page_row >= min(page_count, max_pages):
+        report('done', 100, page_row, page_count)
         return 'skip', page_count
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -119,8 +213,19 @@ def process(row, width, max_pages, quality, force, conn):
     pdf = TMP_PDF / f'{safe_name(code)}.pdf'
     started = time.time()
     try:
+        report('exporting', 12)
         export_pdf(src, pdf)
-        total, pages = render(pdf, out_dir, width, max_pages, quality)
+        report('rendering', 20, 0, page_count)
+
+        def on_page(done, total):
+            pct = 20 + (75 * done / max(1, total))
+            report('rendering', pct, done, total)
+
+        total, pages = render(pdf, out_dir, width, max_pages, quality, on_page)
+        report('saving', 97, len(pages), total)
+    except Exception as e:
+        report('error', 0, error=str(e)[:300])
+        raise
     finally:
         if pdf.exists():
             try:
@@ -146,6 +251,7 @@ def process(row, width, max_pages, quality, force, conn):
         )
     conn.execute('UPDATE materials SET page_count=? WHERE code=?', (total, code))
     conn.commit()
+    report('done', 100, len(pages), total)
     return 'ok', total
 
 
@@ -159,7 +265,9 @@ def main():
     ap.add_argument('--max-pages', type=int, default=200)
     ap.add_argument('--quality', type=int, default=82)
     ap.add_argument('--force', action='store_true')
+    ap.add_argument('--progress-file', default='')
     args = ap.parse_args()
+    progress_file = Path(args.progress_file) if args.progress_file else None
 
     conn = sqlite3.connect(DB, timeout=30)
     conn.row_factory = sqlite3.Row
@@ -189,10 +297,13 @@ def main():
     started = time.time()
     for i, row in enumerate(rows, 1):
         try:
-            status, n = process(row, args.width, args.max_pages, args.quality, args.force, conn)
+            status, n = process(
+                row, args.width, args.max_pages, args.quality, args.force, conn, progress_file
+            )
         except Exception as e:  # noqa: BLE001
             status, n = 'error', 0
             errors.append({'code': row['code'], 'error': str(e)[:300]})
+            write_progress(progress_file, 'error', 0, error=str(e)[:300])
             try:
                 conn.rollback()
             except Exception:

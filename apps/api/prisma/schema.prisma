@@ -114,15 +114,19 @@ model Material {
   originalTitle  String?        @map("original_title")
   sourceRelPath  String?        @map("source_rel_path") // 相对资料根目录的原始路径（便于追溯）
   major          String?
+  relatedId      Int?           @map("related_id") // Word -> 配套 PPT
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
 
+  related   Material?  @relation("MaterialPair", fields: [relatedId], references: [id], onDelete: SetNull)
+  relatedBy Material[] @relation("MaterialPair")
   pages     MaterialPage[]
   favorites Favorite[]
   logs      DownloadLog[]
 
   @@index([categoryId])
   @@index([status])
+  @@index([relatedId])
   @@map("materials")
 }
 

@@ -13,12 +13,17 @@ const apply = process.argv.includes('--apply');
 function cleanTitle(raw) {
   let t = String(raw || '').trim();
   t = t.replace(/\.(pptx?|docx?|pdf|zip)$/i, '');
+  t = t.replace(/^[【\[]\s*\d+\s*页\s*[】\]]\s*/g, '');
+  t = t.replace(/[\s\-—_]*[（(]\s*PPT\d{3,}\s*[）)]\s*$/gi, '');
   t = t.replace(/^(成长赛道|就业赛道|成长组|就业组)\s*/g, '');
   t = t.replace(/^最新\s*/g, '');
   t = t.replace(/^\d{1,2}\s*页\s*/, '');
   t = t.replace(/\s*\(\d+\)\s*$/, '');
   t = t.replace(/(\d{3,5})\s*字$/g, '');
-  t = t.replace(/[\s\-—_]*(精选素材|小轩素材|精选模板|小编推荐)\s*$/g, '');
+  // 兼容“小轩素材”“小.轩.素.材”“小 轩 素 材”和“xx素材”
+  t = t.replace(/[\s\-—_]*小[\s.·•]*轩[\s.·•]*素[\s.·•]*材/gi, '');
+  t = t.replace(/[\s\-—_]*(?:xx|x)[\s.·•]*素材/gi, '');
+  t = t.replace(/[\s\-—_]*(精选素材|精选模板|小编推荐)\s*$/g, '');
   t = t.replace(/\s{2,}/g, ' ').trim();
   t = t.replace(/[\s\-—_]+$/g, '');
   if (!t) t = String(raw || '').trim();
