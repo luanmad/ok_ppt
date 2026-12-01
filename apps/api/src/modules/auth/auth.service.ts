@@ -13,6 +13,7 @@ import type { Response } from 'express';
 import { ACCESS_COOKIE, buildUserContext } from '../../common/jwt-auth.guard';
 import { envBool, envNumber, envString, isProd } from '../../config/config';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PointsService } from '../points/points.service';
 import { CaptchaService } from '../security/captcha.service';
 import { MailService } from '../security/mail.service';
 import { RateLimitService } from '../security/rate-limit.service';
@@ -48,6 +49,7 @@ export class AuthService {
     private readonly verification: VerificationService,
     private readonly mail: MailService,
     private readonly rateLimit: RateLimitService,
+    private readonly points: PointsService,
   ) {}
 
   captchaCode() {
@@ -98,18 +100,34 @@ export class AuthService {
 
     await this.verification.verifyAndConsume(dto.email, 'register', dto.code);
 
+    const inviteCode = (dto.inviteCode || '').trim().toUpperCase();
+    const inviter = inviteCode
+      ? await this.prisma.user.findUnique({ where: { referralCode: inviteCode }, select: { id: true, status: true } })
+      : null;
+    if (inviteCode && (!inviter || inviter.status !== 'active')) throw new BadRequestException('邀请码无效或邀请人账号已停用');
+
     const passwordHash = await bcrypt.hash(dto.password, envNumber('BCRYPT_COST', 12));
-    const user = await this.prisma.user.create({
-      data: {
-        email: dto.email,
-        phone: dto.phone,
-        passwordHash,
-        nickname: `会员${dto.phone.slice(-4)}`,
-        status: 'active',
-      },
-    });
     const roleUser = await this.prisma.role.findUnique({ where: { code: 'USER' } });
-    if (roleUser) await this.prisma.userRole.create({ data: { userId: user.id, roleId: roleUser.id } });
+    const referralCode = await this.points.newReferralCode();
+    const pointsConfig = await this.points.getConfig();
+
+    const user = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          email: dto.email,
+          phone: dto.phone,
+          passwordHash,
+          nickname: `会员${dto.phone.slice(-4)}`,
+          status: 'active',
+          points: 0,
+          referralCode,
+        },
+      });
+      if (roleUser) await tx.userRole.create({ data: { userId: created.id, roleId: roleUser.id } });
+      await this.points.grantRegistration(tx, created.id, pointsConfig);
+      if (inviter) await this.points.grantReferral(tx, created.id, inviter.id, pointsConfig);
+      return created;
+    });
 
     const loaded = await this.loadUser(user.id);
     return this.issueSession(loaded, res);
@@ -188,8 +206,14 @@ export class AuthService {
   }
 
   async me(user: any) {
+    const account = await this.points.getAccount(user.id);
     return {
       ...user,
+      points: account.points,
+      referralCode: account.referralCode,
+      inviteCount: account.inviteCount,
+      checkIn: account.checkIn,
+      pointTransactions: account.transactions,
       vipDaysLeft: user.vipExpireAt
         ? Math.max(0, Math.ceil((new Date(user.vipExpireAt).getTime() - Date.now()) / 86400000))
         : null,

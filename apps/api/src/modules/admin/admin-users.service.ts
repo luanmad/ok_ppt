@@ -2,14 +2,16 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import bcrypt from 'bcryptjs';
 import { envNumber } from '../../config/config';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PointsService } from '../points/points.service';
 import { AuditService } from './audit.service';
-import { AdminCreateUserDto, AdminHandleRiskDto, AdminRiskAlertListDto, AdminUpdateUserDto } from './admin.dto';
+import { AdminAdjustPointsDto, AdminCreateUserDto, AdminHandleRiskDto, AdminRiskAlertListDto, AdminUpdateUserDto } from './admin.dto';
 
 @Injectable()
 export class AdminUsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly points: PointsService,
   ) {}
 
   async list(query: any) {
@@ -31,7 +33,7 @@ export class AdminUsersService {
         take: pageSize,
         include: {
           roles: { include: { role: true } },
-          _count: { select: { downloadLogs: true, favorites: true } },
+          _count: { select: { downloadLogs: true, favorites: true, invitees: true } },
           riskAlerts: {
             where: { status: 'pending' },
             orderBy: { detectedAt: 'desc' },
@@ -55,6 +57,8 @@ export class AdminUsersService {
         vipExpireAt: u.vipExpireAt,
         createdAt: u.createdAt,
         lastLoginAt: u.lastLoginAt,
+        points: u.points,
+        inviteCount: u._count.invitees,
         downloads: u._count.downloadLogs,
         favorites: u._count.favorites,
         riskAlert: u.riskAlerts[0] || null,
@@ -163,8 +167,21 @@ export class AdminUsersService {
     return after;
   }
 
-  async setPassword(id: number, password: string, adminId: number, ip: string) {
+  async adjustPoints(id: number, dto: AdminAdjustPointsDto, adminId: number, ip: string) {
     const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('用户不存在');
+    const account = await this.points.adjust(id, dto.amount, adminId, dto.note || '后台调整积分');
+    await this.audit.log({
+      adminId,
+      action: 'user:points:adjust',
+      target: `user#${id}`,
+      detail: { amount: dto.amount, balance: account.points, note: dto.note },
+      ip,
+    });
+    return account;
+  }
+
+  async setPassword(id: number, password: string, adminId: number, ip: string) {    const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('用户不存在');
     if (password.length < 8) throw new BadRequestException('密码至少 8 位');
     const passwordHash = await bcrypt.hash(password, envNumber('BCRYPT_COST', 12));
@@ -178,7 +195,7 @@ export class AdminUsersService {
       where: { id },
       include: {
         roles: { include: { role: true } },
-        _count: { select: { downloadLogs: true, favorites: true } },
+        _count: { select: { downloadLogs: true, favorites: true, invitees: true } },
         riskAlerts: {
           where: { status: 'pending' },
           orderBy: { detectedAt: 'desc' },
@@ -201,6 +218,8 @@ export class AdminUsersService {
       vipExpireAt: u.vipExpireAt,
       createdAt: u.createdAt,
       lastLoginAt: u.lastLoginAt,
+      points: u.points,
+      inviteCount: u._count.invitees,
       downloads: u._count.downloadLogs,
       favorites: u._count.favorites,
       riskAlert: u.riskAlerts[0] || null,

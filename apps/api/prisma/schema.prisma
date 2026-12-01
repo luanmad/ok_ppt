@@ -22,6 +22,10 @@ model User {
   downloadDisabled     Boolean   @default(false) @map("download_disabled")
   downloadDisabledReason String? @map("download_disabled_reason")
   downloadDisabledAt   DateTime? @map("download_disabled_at")
+  points       Int       @default(0)
+  referralCode String?   @unique @map("referral_code")
+  invitedBy    Int?      @map("invited_by")
+  invitedAt    DateTime? @map("invited_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   lastLoginAt  DateTime? @map("last_login_at")
 
@@ -32,6 +36,10 @@ model User {
   downloadLogs  DownloadLog[]
   downloadUsages DownloadUsage[]
   riskAlerts    RiskAlert[]
+  pointTxs      PointTransaction[]
+  checkIns      CheckIn[]
+  inviter       User?           @relation("UserReferrals", fields: [invitedBy], references: [id])
+  invitees      User[]          @relation("UserReferrals")
 
   @@map("users")
 }
@@ -187,6 +195,7 @@ model DownloadLog {
   id         Int      @id @default(autoincrement())
   userId     Int      @map("user_id")
   materialId Int      @map("material_id")
+  pointCost  Int      @default(0) @map("point_cost")
   ip         String?
   createdAt  DateTime @default(now()) @map("created_at")
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -194,6 +203,37 @@ model DownloadLog {
 
   @@index([userId, createdAt])
   @@map("download_logs")
+}
+
+// 积分流水：正数为获得，负数为消耗；balanceAfter 保存变动后余额，便于对账
+model PointTransaction {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  type         String // REGISTER_BONUS | INVITE_INVITER | INVITE_INVITEE | DAILY_CHECKIN | DOWNLOAD | ADMIN_ADJUST
+  amount       Int
+  balanceAfter Int      @map("balance_after")
+  refType      String?  @map("ref_type")
+  refId        String?  @map("ref_id")
+  note         String?
+  operatorId   Int?     @map("operator_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("point_transactions")
+}
+
+// 每日签到：dayKey 为北京时间自然日，唯一约束保证一天一次
+model CheckIn {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  dayKey    String   @map("day_key")
+  points    Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dayKey])
+  @@map("check_ins")
 }
 
 // 日/月下载配额计数（成功下载一次 +1；同一资料重复下载也计数）

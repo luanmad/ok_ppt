@@ -181,11 +181,21 @@ async function main() {
     else bad('会员预览图', `status=${r.status}`);
   }
 
-  section('4. 权限矩阵：普通会员不可下载');
+  section('4. 权限矩阵：普通会员按积分下载');
+  {
+    const d = await user.get(`/materials/${firstCode}`);
+    const detail = d.data?.data;
+    if (d.status === 200 && detail?.canDownload && detail?.downloadMode === 'points') {
+      ok('普通会员具备积分下载权限', `cost=${detail.downloadCost} balance=${detail.pointsBalance}`);
+    } else bad('普通会员下载权限', `status=${d.status} mode=${detail?.downloadMode}`);
+  }
   {
     const r = await user.post(`/materials/${firstCode}/download`, {});
-    if (r.status === 403) ok('普通会员下载被拒 403', JSON.stringify(r.data?.message || '').slice(0, 60));
-    else bad('普通会员下载拦截', `status=${r.status}`);
+    if (r.status === 200 && typeof r.data?.data?.pointCost === 'number') {
+      ok('普通会员创建下载票据', `cost=${r.data.data.pointCost}`);
+    } else if (r.status === 403 && r.data?.code === 'POINTS_INSUFFICIENT') {
+      ok('积分不足时拒绝下载', JSON.stringify(r.data?.message || '').slice(0, 60));
+    } else bad('普通会员下载链路', `status=${r.status} ${JSON.stringify(r.data).slice(0, 120)}`);
   }
   {
     const f1 = await user.post(`/materials/${firstCode}/favorite`, {});

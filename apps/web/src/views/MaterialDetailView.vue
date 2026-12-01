@@ -151,8 +151,12 @@
               <svg viewBox="0 0 24 24" width="18" height="18">
                 <path d="M12 4v10m0 0l-4-4m4 4l4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
-              {{ downloading ? '正在准备下载…' : '下载 PPT 原件' }}
+              {{ downloading ? '正在准备下载…' : downloadButtonText }}
             </button>
+            <p v-if="detail.downloadMode === 'points'" class="hint">
+              当前积分 <b class="num">{{ detail.pointsBalance ?? auth.user?.points ?? 0 }}</b> · 按文件大小计费，不足 1MB 按 1MB 算
+            </p>
+            <p v-else class="hint">VIP / 超级管理员下载不扣积分</p>
             <p class="hint">下载链接为一次性令牌，5 分钟内有效</p>
           </template>
 
@@ -225,9 +229,17 @@ const permState = computed(() => {
     return { icon: 'lock', tone: 'gray', title: '当前身份：游客', desc: '登录后可查看分页预览图' };
   }
   if (auth.isVip) {
-    return { icon: 'vip', tone: 'gold', title: '当前身份：VIP 会员', desc: '可预览并下载全部原件' };
+    return { icon: 'vip', tone: 'gold', title: '当前身份：VIP 会员', desc: '可预览并下载全部原件，不扣积分' };
   }
-  return { icon: 'user', tone: 'blue', title: '当前身份：普通会员', desc: '可预览前 10 页，下载与全部页需开通 VIP' };
+  return { icon: 'user', tone: 'blue', title: '当前身份：普通会员', desc: '可预览前 10 页，下载原件按文件大小消耗积分' };
+});
+
+const downloadButtonText = computed(() => {
+  if (!detail.value) return '下载 PPT 原件';
+  if (detail.value.downloadMode === 'points') {
+    return detail.value.downloadCost > 0 ? `下载原件（消耗 ${detail.value.downloadCost} 积分）` : '下载 PPT 原件';
+  }
+  return '下载 PPT 原件';
 });
 
 async function load() {
@@ -297,8 +309,11 @@ async function download() {
   try {
     const t = await api.createTicket(detail.value.code);
     window.location.href = t.url;
-    ElMessage.success('下载已开始');
+    ElMessage.success(t.pointCost > 0 ? `下载已开始，将扣除 ${t.pointCost} 积分` : '下载已开始');
     detail.value.downloadCount += 1;
+    if (t.pointCost > 0) {
+      detail.value.pointsBalance = Math.max(0, (detail.value.pointsBalance ?? 0) - t.pointCost);
+    }
   } catch (e: any) {
     if (e?.response?.status === 401) {
       router.push({ path: '/login', query: { redirect: route.fullPath } });

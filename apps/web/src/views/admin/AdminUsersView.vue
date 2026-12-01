@@ -74,6 +74,9 @@
             <span v-for="r in row.roles" :key="r" class="role-tag" :class="r.toLowerCase()">{{ roleLabel(r) }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="积分 / 邀请" width="110">
+          <template #default="{ row }"><span class="num muted">{{ row.points ?? 0 }} / {{ row.inviteCount ?? 0 }}</span></template>
+        </el-table-column>
         <el-table-column label="账号状态" width="150">
           <template #default="{ row }">
             <div class="status-cell">
@@ -100,9 +103,10 @@
         <el-table-column label="最后登录" width="120">
           <template #default="{ row }"><span class="num muted">{{ row.lastLoginAt ? formatDate(row.lastLoginAt) : '—' }}</span></template>
         </el-table-column>
-        <el-table-column label="操作" width="176" fixed="right">
+        <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
             <button class="op" @click="openEdit(row)">编辑</button>
+            <button class="op" @click="openPoints(row)">积分</button>
             <button class="op" @click="openPassword(row)">改密</button>
             <button class="op" :class="{ danger: row.status === 'active' }" @click="toggleStatus(row)">
               {{ row.status === 'active' ? '禁用' : '启用' }}
@@ -186,6 +190,21 @@
         <button class="pill primary sm" @click="savePassword">确认重置</button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="pointsVisible" title="调整积分" width="430px">
+      <p class="dlg-tip">
+        用户 <b>{{ pointsTarget?.email }}</b> 当前积分 <b class="num">{{ pointsTarget?.points ?? 0 }}</b>。
+      </p>
+      <div class="two">
+        <el-input-number v-model="pointsDelta" :min="-1000000" :max="1000000" :step="10" style="width: 100%" />
+        <el-input v-model="pointsNote" maxlength="200" placeholder="调整原因（写入审计日志）" />
+      </div>
+      <p class="dlg-tip" style="margin-top: 10px">正数为增加，负数为扣减；扣减后余额不能为负数。</p>
+      <template #footer>
+        <button class="pill ghost sm" @click="pointsVisible = false">取消</button>
+        <button class="pill primary sm" :disabled="adjusting" @click="savePoints">{{ adjusting ? '调整中…' : '确认调整' }}</button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -221,6 +240,12 @@ const editing = reactive<any>({
 const pwdVisible = ref(false);
 const pwdTarget = ref<any>(null);
 const pwdValue = ref('');
+
+const pointsVisible = ref(false);
+const pointsTarget = ref<any>(null);
+const pointsDelta = ref(30);
+const pointsNote = ref('');
+const adjusting = ref(false);
 
 const roleMap: Record<string, string> = { USER: '普通会员', VIP: 'VIP', SUPER_ADMIN: '超管' };
 function roleLabel(r: string) {
@@ -387,6 +412,28 @@ function openPassword(row: any) {
   pwdTarget.value = row;
   pwdValue.value = '';
   pwdVisible.value = true;
+}
+
+function openPoints(row: any) {
+  pointsTarget.value = row;
+  pointsDelta.value = 30;
+  pointsNote.value = '';
+  pointsVisible.value = true;
+}
+
+async function savePoints() {
+  if (!pointsDelta.value) return ElMessage.warning('积分变动不能为 0');
+  adjusting.value = true;
+  try {
+    const account = await api.adminAdjustPoints(pointsTarget.value.id, pointsDelta.value, pointsNote.value || undefined);
+    ElMessage.success(`积分已调整为 ${account.points}`);
+    pointsVisible.value = false;
+    load();
+  } catch (e: any) {
+    ElMessage.error(errorMessage(e, '积分调整失败'));
+  } finally {
+    adjusting.value = false;
+  }
 }
 
 async function savePassword() {

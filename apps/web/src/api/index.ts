@@ -33,6 +33,17 @@ export type SiteInfo = {
     icp: string;
     seoKeywords: string;
     features: Record<string, boolean>;
+    points?: {
+      enabled: boolean;
+      registerBonus: number;
+      inviterBonus: number;
+      inviteeBonus: number;
+      checkInEnabled: boolean;
+      checkInBonus: number;
+      mbPerPoint: number;
+      minCost: number;
+    };
+    downloadQuota?: any;
   };
   categories: Category[];
   stats: { materialCount: number; categoryCount: number; downloadCount: number };
@@ -53,7 +64,11 @@ export const api = {
     http.post<{ data: { favorited: boolean } }>(`/materials/${code}/favorite`).then((r) => r.data.data),
 
   createTicket: (code: string) =>
-    http.post<{ data: { url: string; fileName: string; expiresIn: number } }>(`/materials/${code}/download`).then((r) => r.data.data),
+    http
+      .post<{ data: { url: string; fileName: string; expiresIn: number; pointCost: number; pointsBalance: number | null; downloadMode: string } }>(
+        `/materials/${code}/download`,
+      )
+      .then((r) => r.data.data),
 
   captcha: () => http.get<{ data: any }>('/auth/captcha').then((r) => r.data.data),
 
@@ -77,6 +92,10 @@ export const api = {
 
   downloadQuota: () => http.get<{ data: any }>('/me/download-quota').then((r) => r.data.data),
 
+  pointsAccount: () => http.get<{ data: any }>('/me/points').then((r) => r.data.data),
+
+  checkIn: () => http.post<{ data: any }>('/me/check-in').then((r) => r.data.data),
+
   adminOverview: () => http.get<{ data: any }>('/admin/overview').then((r) => r.data.data),
 
   adminUsers: (params: any) => http.get<{ data: any }>('/admin/users', { params }).then((r) => r.data.data),
@@ -90,6 +109,9 @@ export const api = {
 
   adminSetPassword: (id: number, password: string) =>
     http.post(`/admin/users/${id}/password`, { password }),
+
+  adminAdjustPoints: (id: number, amount: number, note?: string) =>
+    http.post<{ data: any }>(`/admin/users/${id}/points`, { amount, note }).then((r) => r.data.data),
 
   adminRiskAlerts: (params: any) => http.get<{ data: any }>('/admin/users/risk-alerts', { params }).then((r) => r.data.data),
 

@@ -6,7 +6,7 @@
         <div class="who-text">
           <div class="row">
             <h1>{{ auth.nickname }}</h1>
-            <span v-if="auth.isVip" class="vip-chip">VIP</span>
+            <span v-if="auth.isVip" class="vip-chip">{{ auth.isAdmin ? '超管' : 'VIP' }}</span>
             <span v-else class="tag gray">普通会员</span>
             <span v-if="auth.isAdmin" class="tag">管理员</span>
           </div>
@@ -17,21 +17,59 @@
       <div class="membership" :class="{ vip: auth.isVip }">
         <div class="ms-left">
           <span class="ms-label">会员状态</span>
-          <strong>{{ auth.isVip ? 'VIP 有效期剩余 ' + (auth.user?.vipDaysLeft ?? 0) + ' 天' : '尚未开通 VIP' }}</strong>
-          <span class="ms-sub">{{ auth.isVip ? '可下载全部 PPT 原件，按日/月配额计数' : '可预览全部资料，下载需开通 VIP' }}</span>
-          <span v-if="quota?.enabled" class="ms-quota">
+          <strong>{{ auth.isAdmin ? '超级管理员' : auth.isVip ? 'VIP 有效期剩余 ' + (auth.user?.vipDaysLeft ?? 0) + ' 天' : '尚未开通 VIP' }}</strong>
+          <span class="ms-sub">{{ auth.isAdmin ? '免积分、免每日/每月/连续满额限制' : auth.isVip ? '可下载全部 PPT 原件，不扣积分，按日/月配额计数' : '可下载 PPT 原件，按文件大小消耗积分' }}</span>
+          <span v-if="quota && !quota.exempt" class="ms-quota">
             今日 {{ quota.daily.used }}/{{ quota.daily.limit || '不限' }} · 本月 {{ quota.monthly.used }}/{{ quota.monthly.limit || '不限' }}
           </span>
+          <span v-else-if="quota?.exempt" class="ms-quota">超级管理员不受每日/每月额度限制</span>
         </div>
         <div v-if="!auth.isVip" class="ms-contact">
-          <span>联系管理员开通</span>
-          <b>{{ site.settings?.vipContact || '站点管理员' }}</b>
+          <span>积分余额</span>
+          <b class="num">{{ points?.points ?? auth.user?.points ?? 0 }} 积分</b>
         </div>
       </div>
 
       <div class="quick">
         <RouterLink to="/" class="pill ghost">继续逛资料</RouterLink>
         <button v-if="auth.isAdmin" class="pill primary" @click="router.push('/admin')">进入后台</button>
+      </div>
+    </section>
+
+    <section v-if="points" class="account card">
+      <div class="acc-item">
+        <span class="acc-label">积分余额</span>
+        <strong class="num">{{ points.points }}</strong>
+        <small>{{ auth.isAdmin ? '超级管理员下载不扣积分' : auth.isVip ? 'VIP 下载不扣积分' : '1MB 消耗 1 积分，不足 1MB 按 1MB 算' }}</small>
+      </div>
+      <div class="acc-item">
+        <span class="acc-label">每日签到</span>
+        <strong class="num">{{ points.checkIn.points }} 积分</strong>
+        <button class="pill soft sm" :disabled="checking || points.checkIn.checkedIn || !points.checkIn.enabled" @click="doCheckIn">
+          {{ points.checkIn.checkedIn ? '今日已签到' : checking ? '签到中…' : '立即签到' }}
+        </button>
+      </div>
+      <div class="acc-item invite-item">
+        <span class="acc-label">邀请好友</span>
+        <strong class="num">{{ points.inviteCount }} 人</strong>
+        <small>邀请码 <b class="num">{{ points.referralCode }}</b>，好友注册后你得 {{ points.config?.inviterBonus ?? 30 }} 积分、对方得 {{ points.config?.inviteeBonus ?? 15 }} 积分</small>
+        <button class="pill ghost sm" @click="copyInvite">复制邀请链接</button>
+      </div>
+    </section>
+
+    <section v-if="points?.transactions?.length" class="tx card">
+      <div class="tx-head">
+        <h3>积分明细</h3>
+        <span>最近 {{ points.transactions.length }} 条</span>
+      </div>
+      <div class="tx-list">
+        <div v-for="t in points.transactions" :key="t.id" class="tx-row">
+          <span class="tx-type">{{ txLabel(t.type) }}</span>
+          <span class="tx-note">{{ t.note || '—' }}</span>
+          <span class="tx-amount num" :class="{ plus: t.amount > 0 }">{{ t.amount > 0 ? '+' : '' }}{{ t.amount }}</span>
+          <span class="tx-balance num">余额 {{ t.balanceAfter }}</span>
+          <span class="tx-time num">{{ formatDate(t.createdAt) }}</span>
+        </div>
       </div>
     </section>
 
@@ -63,13 +101,13 @@
             </span>
             <div class="dl-main">
               <RouterLink :to="`/material/${d.code}`" class="dl-title">{{ d.title }}</RouterLink>
-              <span class="dl-meta num">{{ d.code }} · {{ formatSize(d.fileSize) }} · {{ (d.ext || 'ppt').toUpperCase() }}</span>
+              <span class="dl-meta num">{{ d.code }} · {{ formatSize(d.fileSize) }} · {{ (d.ext || 'ppt').toUpperCase() }}<template v-if="d.pointCost > 0"> · 消耗 {{ d.pointCost }} 积分</template></span>
             </div>
             <span class="dl-time num">{{ formatDate(d.createdAt) }}</span>
           </div>
         </div>
         <div v-else class="empty card">
-          <p>暂无下载记录{{ auth.isVip ? '，去下载第一份资料吧' : '，开通 VIP 后可下载原件' }}</p>
+          <p>暂无下载记录{{ auth.isVip ? '，去下载第一份资料吧' : '，下载原件会按文件大小消耗积分' }}</p>
           <RouterLink to="/" class="pill primary">浏览资料</RouterLink>
         </div>
       </div>
@@ -80,6 +118,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { ElMessage } from 'element-plus';
 import { api, formatDate, formatSize, type MaterialItem } from '@/api';
 import MaterialCard from '@/components/MaterialCard.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -93,17 +132,63 @@ const tab = ref<'fav' | 'dl'>('fav');
 const favorites = ref<MaterialItem[]>([]);
 const downloads = ref<any[]>([]);
 const quota = ref<any>(null);
+const points = ref<any>(null);
+const checking = ref(false);
 const loading = ref(true);
+
+const txLabels: Record<string, string> = {
+  REGISTER_BONUS: '注册赠送',
+  INVITE_INVITER: '邀请奖励',
+  INVITE_INVITEE: '受邀奖励',
+  DAILY_CHECKIN: '每日签到',
+  DOWNLOAD: '下载消耗',
+  ADMIN_ADJUST: '后台调整',
+};
+
+function txLabel(type: string) {
+  return txLabels[type] || type;
+}
+
+async function doCheckIn() {
+  checking.value = true;
+  try {
+    points.value = await api.checkIn();
+    await auth.fetchMe();
+    ElMessage.success(`签到成功，获得 ${points.value.checkIn.points} 积分`);
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.message || '签到失败');
+  } finally {
+    checking.value = false;
+  }
+}
+
+async function copyInvite() {
+  const code = points.value?.referralCode;
+  if (!code) return;
+  const link = `${window.location.origin}/login?invite=${encodeURIComponent(code)}`;
+  try {
+    await navigator.clipboard.writeText(link);
+    ElMessage.success('邀请链接已复制');
+  } catch {
+    ElMessage.info(link);
+  }
+}
 
 onMounted(async () => {
   await site.fetch();
   if (!auth.loaded) await auth.fetchMe();
   loading.value = true;
   try {
-    const [f, d] = await Promise.all([api.favorites().catch(() => []), api.downloads().catch(() => [])]);
+    const [f, d, q, p] = await Promise.all([
+      api.favorites().catch(() => []),
+      api.downloads().catch(() => []),
+      api.downloadQuota().catch(() => null),
+      api.pointsAccount().catch(() => null),
+    ]);
     favorites.value = f as MaterialItem[];
     downloads.value = d;
-    if (auth.isVip) quota.value = await api.downloadQuota().catch(() => null);
+    quota.value = q;
+    points.value = p;
   } finally {
     loading.value = false;
   }
@@ -228,6 +313,108 @@ onMounted(async () => {
   font-size: 13px;
   padding: 0 18px;
 }
+.account {
+  margin-top: 18px;
+  padding: 18px 22px;
+  display: grid;
+  grid-template-columns: 0.8fr 0.9fr 1.5fr;
+  gap: 16px;
+  border-radius: 18px;
+}
+.acc-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--brand-softer);
+  border: 1px solid #e3eefb;
+}
+.acc-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+}
+.acc-item strong {
+  font-size: 24px;
+  letter-spacing: -0.03em;
+  color: var(--brand-deep);
+}
+.acc-item small {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+.acc-item .pill {
+  align-self: flex-start;
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12px;
+  margin-top: 2px;
+}
+.invite-item {
+  background: linear-gradient(140deg, #f7fbff, #eef6ff);
+}
+.invite-item b {
+  color: var(--brand);
+  letter-spacing: 0.06em;
+}
+.tx {
+  margin-top: 14px;
+  padding: 18px 22px;
+  border-radius: 18px;
+}
+.tx-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.tx-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+}
+.tx-head span {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.tx-list {
+  margin-top: 10px;
+}
+.tx-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 62px 86px 132px;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 0;
+  border-bottom: 1px dashed var(--line);
+  font-size: 12px;
+}
+.tx-row:last-child {
+  border-bottom: 0;
+}
+.tx-type {
+  color: var(--brand-deep);
+  font-weight: 600;
+}
+.tx-note {
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tx-amount {
+  text-align: right;
+  color: #b44437;
+  font-weight: 600;
+}
+.tx-amount.plus {
+  color: #21835d;
+}
+.tx-balance,
+.tx-time {
+  color: var(--ink-3);
+  text-align: right;
+}
 .tabs {
   margin: 30px 0 18px;
   display: flex;
@@ -325,6 +512,16 @@ onMounted(async () => {
 @media (max-width: 1000px) {
   .head-card {
     grid-template-columns: 1fr;
+  }
+  .account {
+    grid-template-columns: 1fr;
+  }
+  .tx-row {
+    grid-template-columns: 80px minmax(0, 1fr) 56px;
+  }
+  .tx-balance,
+  .tx-time {
+    display: none;
   }
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

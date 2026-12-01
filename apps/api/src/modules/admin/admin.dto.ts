@@ -63,6 +63,11 @@ export class AdminSetPasswordDto {
   @IsString() @MinLength(8) @MaxLength(64) password: string;
 }
 
+export class AdminAdjustPointsDto {
+  @Type(() => Number) @IsInt() @Min(-1000000) @Max(1000000) amount: number;
+  @IsOptional() @IsString() @MaxLength(200) note?: string;
+}
+
 export class AdminMaterialListDto {
   @IsOptional() @IsString() @MaxLength(60) keyword?: string;
   @IsOptional() @IsIn(['enabled', 'disabled']) status?: string;

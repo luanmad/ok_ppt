@@ -104,6 +104,10 @@
               <span class="label">手机号</span>
               <input v-model.trim="regForm.phone" type="tel" maxlength="11" placeholder="11 位手机号，用于账号找回" />
             </label>
+            <label class="field">
+              <span class="label">邀请码（选填）</span>
+              <input v-model.trim="regForm.inviteCode" type="text" maxlength="20" placeholder="填写好友邀请码，注册后双方都得积分" />
+            </label>
             <div class="field">
               <span class="label">邮箱验证码</span>
               <div class="code-row">
@@ -141,7 +145,7 @@
               {{ busy ? '注册中…' : '创建账号' }}
             </button>
             <p class="after-tip">
-              注册后为普通会员，可预览全部分页；下载需管理员开通 VIP。
+              注册后为普通会员，赠送 {{ site.settings?.points?.registerBonus ?? 30 }} 积分，可按积分下载原件；每日签到还可继续攒积分。
             </p>
           </form>
 
@@ -219,14 +223,14 @@ const agreed = ref(true);
 const captcha = reactive<{ id: string; svgDataUrl: string; code?: string }>({ id: '', svgDataUrl: '', code: undefined });
 
 const loginForm = reactive({ account: '', password: '', captchaCode: '' });
-const regForm = reactive({ email: '', phone: '', password: '', code: '', captchaCode: '' });
+const regForm = reactive({ email: '', phone: '', password: '', code: '', captchaCode: '', inviteCode: '' });
 const resetForm = reactive({ email: '', password: '', code: '', captchaCode: '' });
 
 const tabTitle = computed(() => ({ login: '欢迎回来', register: '创建你的账号', reset: '重置登录密码' }[tab.value]));
 const tabDesc = computed(() =>
   ({
     login: '登录后即可查看每份资料的分页预览',
-    register: '免费注册，注册后立刻获得预览权限',
+    register: '免费注册即送积分，可预览全部分页并按积分下载',
     reset: '通过注册邮箱验证身份，重设新密码',
   }[tab.value]),
 );
@@ -333,6 +337,7 @@ async function doRegister() {
       phone: regForm.phone,
       password: regForm.password,
       code: regForm.code,
+      inviteCode: regForm.inviteCode || undefined,
       captchaId: captcha.id,
       captchaCode: regForm.captchaCode,
     });
@@ -364,6 +369,11 @@ async function doReset() {
 }
 
 onMounted(async () => {
+  const invite = route.query.invite;
+  if (typeof invite === 'string' && invite.trim()) {
+    regForm.inviteCode = invite.trim().toUpperCase();
+    tab.value = 'register';
+  }
   await site.fetch();
   await refreshCaptcha();
 });

@@ -121,6 +121,122 @@
       <section class="card block span">
         <div class="block-head">
           <div>
+            <h2>积分规则</h2>
+            <p>普通会员按积分下载；VIP 与超级管理员不扣积分。奖励数值可随时调整，保存后立即生效</p>
+          </div>
+        </div>
+        <div class="quota-grid">
+          <div class="quota-item">
+            <div class="quota-head">
+              <strong>启用积分下载</strong>
+              <el-switch v-model="points.enabled" />
+            </div>
+            <span>关闭后普通会员下载不再扣积分</span>
+          </div>
+          <div class="quota-item">
+            <strong>注册赠送积分</strong>
+            <el-input-number v-model="points.registerBonus" :min="0" :max="100000" :step="1" />
+            <span>默认 30</span>
+          </div>
+          <div class="quota-item">
+            <strong>邀请人奖励</strong>
+            <el-input-number v-model="points.inviterBonus" :min="0" :max="100000" :step="1" />
+            <span>好友注册成功后到账，默认 30</span>
+          </div>
+          <div class="quota-item">
+            <strong>被邀请人奖励</strong>
+            <el-input-number v-model="points.inviteeBonus" :min="0" :max="100000" :step="1" />
+            <span>在注册赠送基础上额外增加，默认 15</span>
+          </div>
+          <div class="quota-item">
+            <div class="quota-head">
+              <strong>每日签到</strong>
+              <el-switch v-model="points.checkInEnabled" />
+            </div>
+            <span>每个北京时间自然日只能签到一次</span>
+          </div>
+          <div class="quota-item">
+            <strong>签到奖励积分</strong>
+            <el-input-number v-model="points.checkInBonus" :min="0" :max="100000" :step="1" />
+            <span>默认 20</span>
+          </div>
+          <div class="quota-item">
+            <strong>每多少 MB 消耗 1 积分</strong>
+            <el-input-number v-model="points.mbPerPoint" :min="1" :max="1000" :step="1" />
+            <span>默认 1，即 1MB=1 积分；不足 1MB 按 1MB 向上取整</span>
+          </div>
+          <div class="quota-item">
+            <strong>单次下载最低积分</strong>
+            <el-input-number v-model="points.minCost" :min="1" :max="10000" :step="1" />
+            <span>默认 1，避免极小文件不扣积分</span>
+          </div>
+        </div>
+        <div class="save-row">
+          <span class="hint">VIP / 超级管理员免积分；除超级管理员外，所有角色仍受日/月/连续 4 个月满额限制</span>
+          <button class="pill primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button>
+        </div>
+      </section>
+
+      <section class="card block span">
+        <div class="block-head">
+          <div>
+            <h2>注册邮件发送</h2>
+            <p>用于注册、找回密码验证码；授权码 AES-256-GCM 加密后落库，页面不会显示明文</p>
+          </div>
+          <span class="mail-state" :class="{ on: mail.authCodeConfigured }">
+            {{ mail.authCodeConfigured ? '授权码已配置 · ' + (mail.authCodeSource === 'database' ? '后台保存' : '环境变量') : '尚未配置授权码' }}
+          </span>
+        </div>
+        <div class="quota-grid">
+          <div class="quota-item">
+            <div class="quota-head">
+              <strong>启用邮件发送</strong>
+              <el-switch v-model="mail.enabled" />
+            </div>
+            <span>关闭后注册验证码将无法发送</span>
+          </div>
+          <div class="quota-item">
+            <strong>发件邮箱</strong>
+            <el-input v-model="mail.fromEmail" placeholder="例如 luanmad_okppt@163.com" />
+            <span>163 邮箱需与授权码对应</span>
+          </div>
+          <div class="quota-item">
+            <strong>发件人名称</strong>
+            <el-input v-model="mail.fromName" maxlength="60" placeholder="职业规划资料站" />
+            <span>收件人看到的发件人名称</span>
+          </div>
+          <div class="quota-item">
+            <strong>SMTP 服务器</strong>
+            <el-input v-model="mail.host" placeholder="smtp.163.com" />
+            <span>默认 smtp.163.com</span>
+          </div>
+          <div class="quota-item">
+            <strong>SMTP 端口</strong>
+            <el-input-number v-model="mail.port" :min="1" :max="65535" :step="1" />
+            <span>SSL 常用 465</span>
+          </div>
+          <div class="quota-item">
+            <div class="quota-head">
+              <strong>SSL 加密</strong>
+              <el-switch v-model="mail.secure" />
+            </div>
+            <span>465 端口请开启</span>
+          </div>
+          <div class="quota-item span-two">
+            <strong>邮箱授权码</strong>
+            <el-input v-model="mailAuthCode" type="password" show-password :placeholder="mail.authCodeConfigured ? '已配置，留空保持不变' : '填写 163 邮箱授权码'" />
+            <span>只保存加密密文，不会以明文写入数据库</span>
+          </div>
+        </div>
+        <div class="save-row">
+          <span class="hint">修改后立即生效；如果新授权码为空，会继续使用当前已配置的授权码</span>
+          <button class="pill primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button>
+        </div>
+      </section>
+
+      <section class="card block span">
+        <div class="block-head">
+          <div>
             <h2>站点风格</h2>
             <p>选择全站默认配色；访客也可以在顶部手动切换，本地选择优先</p>
           </div>
@@ -237,6 +353,29 @@ const quota = reactive({
   riskEnabled: true,
 });
 
+const points = reactive({
+  enabled: true,
+  registerBonus: 30,
+  inviterBonus: 30,
+  inviteeBonus: 15,
+  checkInEnabled: true,
+  checkInBonus: 20,
+  mbPerPoint: 1,
+  minCost: 1,
+});
+
+const mail = reactive<any>({
+  enabled: true,
+  host: 'smtp.163.com',
+  port: 465,
+  secure: true,
+  fromEmail: '',
+  fromName: '职业规划资料站',
+  authCodeConfigured: false,
+  authCodeSource: 'none',
+});
+const mailAuthCode = ref('');
+
 const featureList = [
   { key: 'register', label: '开放注册', desc: '关闭后新用户无法注册，仅存量账号可登录' },
   { key: 'preview', label: '分页预览', desc: '关闭后登录用户也无法查看预览图' },
@@ -265,6 +404,9 @@ async function load() {
     });
     Object.assign(features, data.features || {});
     Object.assign(quota, data.downloadQuota || {});
+    Object.assign(points, data.points || {});
+    Object.assign(mail, data.mail || {});
+    mailAuthCode.value = '';
     logoHistory.value = Array.isArray(data.logoHistory) ? data.logoHistory : [];
   } catch (e: any) {
     ElMessage.error(errorMessage(e, '站点设置加载失败'));
@@ -330,9 +472,16 @@ async function restoreLogo() {
 async function save() {
   saving.value = true;
   try {
-    await api.adminSaveSettings({ ...form, features: { ...features }, downloadQuota: { ...quota } });
+    await api.adminSaveSettings({
+      ...form,
+      features: { ...features },
+      downloadQuota: { ...quota },
+      points: { ...points },
+      mail: { ...mail, authCode: mailAuthCode.value || undefined },
+    });
+    mailAuthCode.value = '';
     ElMessage.success('站点设置已保存');
-    await site.fetch(true);
+    await Promise.all([site.fetch(true), load()]);
   } catch (e: any) {
     ElMessage.error(errorMessage(e, '保存失败'));
   } finally {
@@ -564,6 +713,21 @@ onMounted(load);
 }
 .quota-item :deep(.el-input-number) {
   width: 100%;
+}
+.span-two {
+  grid-column: span 2;
+}
+.mail-state {
+  font-size: 11px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #f5f7fa;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.mail-state.on {
+  background: #edf9f3;
+  color: #1f8a5f;
 }
 .sw-text {
   display: flex;

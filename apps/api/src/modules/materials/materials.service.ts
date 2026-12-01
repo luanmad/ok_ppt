@@ -14,6 +14,7 @@ import { P } from '../../common/permissions';
 import { contentDisposition, randomToken, safeDownloadName, sha256 } from '../../common/utils';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DownloadQuotaService } from './download-quota.service';
+import { PointsService } from '../points/points.service';
 import { RateLimitService } from '../security/rate-limit.service';
 import { StorageService } from '../storage/storage.service';
 
@@ -39,6 +40,7 @@ export class MaterialsService {
     private readonly storage: StorageService,
     private readonly rateLimit: RateLimitService,
     private readonly quota: DownloadQuotaService,
+    private readonly points: PointsService,
   ) {}
 
   async categories() {
@@ -137,13 +139,19 @@ export class MaterialsService {
 
     const canPreview = !!user?.permissions?.includes(P.MATERIAL_PREVIEW);
     const canDownload = !!user?.permissions?.includes(P.MATERIAL_DOWNLOAD);
-    const isVip = canDownload;
+    const isVip = !!user?.isVip;
     const freeLimit = envNumber('FREE_PREVIEW_PAGES', 10);
     const hasPreview = m.pages.length > 0;
     const visiblePages = canPreview ? (isVip ? m.pages : m.pages.slice(0, freeLimit)) : [];
     const isFavorite = user
       ? !!(await this.prisma.favorite.findUnique({ where: { userId_materialId: { userId: user.id, materialId: m.id } } }))
       : false;
+
+    let downloadCost = 0;
+    if (canDownload && !isVip) {
+      const cfg = await this.points.getConfig();
+      downloadCost = this.points.costForSize(m.fileSize, cfg);
+    }
 
     if (user && canPreview) {
       this.prisma.material
@@ -167,6 +175,9 @@ export class MaterialsService {
       canPreview,
       canDownload,
       isVip,
+      downloadMode: isVip ? 'vip' : canDownload ? 'points' : 'locked',
+      downloadCost,
+      pointsBalance: user ? user.points : null,
       previewLimit: isVip ? null : freeLimit,
       previewTotal: m.pages.length,
       lockedPreviewPages: hasPreview && !isVip ? Math.max(0, m.pages.length - freeLimit) : 0,
@@ -188,7 +199,7 @@ export class MaterialsService {
       include: { pages: { where: { pageNo: Number(pageNo) } } },
     });
     if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
-    const isVip = !!user?.permissions?.includes(P.MATERIAL_DOWNLOAD);
+    const isVip = !!user?.isVip;
     const freeLimit = envNumber('FREE_PREVIEW_PAGES', 10);
     if (!isVip && Number(pageNo) > freeLimit) {
       throw new ForbiddenException(`普通用户最多预览前 ${freeLimit} 页，开通 VIP 可查看全部`);
@@ -206,14 +217,16 @@ export class MaterialsService {
 
   async createDownloadTicket(code: string, user: AuthUser, ip: string) {
     if (!envBool('FEATURE_DOWNLOAD', true)) throw new ForbiddenException('下载功能暂未开放');
-    await this.quota.assertCanDownload(user.id);
-    await this.rateLimit.consume('download:user', String(user.id), envNumber('DOWNLOAD_HOURLY_LIMIT', 60), 3600, '下载过于频繁');
 
     const m = await this.prisma.material.findUnique({ where: { code } });
     if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
     if (!this.storage.exists(this.storage.resolveMaterialPath(m.fileKey))) {
       throw new NotFoundException('原始文件缺失，请联系管理员');
     }
+
+    await this.quota.assertCanDownload(user);
+    const pay = await this.points.assertCanDownload(user, m);
+    await this.rateLimit.consume('download:user', String(user.id), envNumber('DOWNLOAD_HOURLY_LIMIT', 60), 3600, '下载过于频繁');
 
     const token = randomToken(32);
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
@@ -231,6 +244,9 @@ export class MaterialsService {
       expiresAt,
       expiresIn: 300,
       fileName: safeDownloadName(m.code, m.title, m.ext),
+      pointCost: pay.cost,
+      pointsBalance: pay.balance,
+      downloadMode: user.isVip ? 'vip' : 'points',
     };
   }
 
@@ -265,7 +281,8 @@ export class MaterialsService {
     const ctx = buildUserContext(user);
     if (!ctx.permissions.includes(P.MATERIAL_DOWNLOAD)) throw new ForbiddenException('VIP 已过期或未开通，无法下载');
 
-    const prepared = await this.quota.prepare(record.userId);
+    const [prepared, pointsConfig] = await Promise.all([this.quota.prepare(ctx), this.points.getConfig()]);
+    let charged = 0;
     await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.downloadToken.updateMany({
         where: { id: record.id, usedAt: null },
@@ -273,17 +290,19 @@ export class MaterialsService {
       });
       if (claimed.count === 0) throw new BadRequestException('下载链接已使用，请重新发起下载');
 
-      // 与令牌核销放在同一事务：额度不足时令牌不消耗，额度也不会被重复扣
+      // 与令牌核销放在同一事务：额度/积分不足时令牌不消耗，也不会重复扣
       await this.quota.consumeInTx(tx, record.userId, prepared);
+      const pay = await this.points.chargeInTx(tx, record.userId, material, pointsConfig, ctx.isVip);
+      charged = pay.cost;
 
       await tx.downloadLog.create({
-        data: { userId: record.userId, materialId: record.materialId, ip: ip || null },
+        data: { userId: record.userId, materialId: record.materialId, pointCost: pay.cost, ip: ip || null },
       });
       await tx.material.update({ where: { id: material.id }, data: { downloadCount: { increment: 1 } } });
     });
 
     // 风险检测失败不能影响用户下载
-    this.quota.detectRisk(record.userId).catch(() => undefined);
+    this.quota.detectRisk(record.userId, ctx).catch(() => undefined);
 
     const absPath = this.storage.readMaterial(material.fileKey);
     return {
@@ -293,6 +312,7 @@ export class MaterialsService {
       contentType: CONTENT_TYPES[material.ext] || 'application/octet-stream',
       disposition: contentDisposition(safeDownloadName(material.code, material.title, material.ext)),
       accelUri: this.storage.accelUri(material.fileKey),
+      pointCost: charged,
     };
   }
 
@@ -365,10 +385,11 @@ export class MaterialsService {
       ext: r.material.ext,
       createdAt: r.createdAt,
       fileSize: r.material.fileSize,
+      pointCost: r.pointCost,
     }));
   }
 
   async myDownloadQuota(user: AuthUser) {
-    return this.quota.getSummary(user.id);
+    return this.quota.getSummary(user);
   }
 }

@@ -24,6 +24,7 @@ export const ROLE_DEFS: Array<{ code: string; name: string; permissions: string[
       P.MATERIAL_LIST,
       P.MATERIAL_DETAIL,
       P.MATERIAL_PREVIEW,
+      P.MATERIAL_DOWNLOAD,
       P.FAVORITE_MANAGE,
       P.DOWNLOAD_HISTORY,
     ],

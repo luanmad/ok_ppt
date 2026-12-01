@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { RequirePermissions } from '../../common/decorators';
 import { P } from '../../common/permissions';
 import { getIp } from '../../common/utils';
-import { AdminCreateUserDto, AdminHandleRiskDto, AdminRiskAlertListDto, AdminSetPasswordDto, AdminUpdateUserDto, AdminUserListDto } from './admin.dto';
+import { AdminAdjustPointsDto, AdminCreateUserDto, AdminHandleRiskDto, AdminRiskAlertListDto, AdminSetPasswordDto, AdminUpdateUserDto, AdminUserListDto } from './admin.dto';
 import { AdminUsersService } from './admin-users.service';
 
 @Controller('admin/users')
@@ -60,5 +60,13 @@ export class AdminUsersController {
   setPassword(@Param('id', ParseIntPipe) id: number, @Body() dto: AdminSetPasswordDto, @Req() req: Request) {
     const adminId = (req as any).user.id;
     return this.users.setPassword(id, dto.password, adminId, getIp(req));
+  }
+
+  @Post(':id/points')
+  @HttpCode(200)
+  @RequirePermissions(P.ADMIN_USER_UPDATE)
+  adjustPoints(@Param('id', ParseIntPipe) id: number, @Body() dto: AdminAdjustPointsDto, @Req() req: Request) {
+    const adminId = (req as any).user.id;
+    return this.users.adjustPoints(id, dto, adminId, getIp(req));
   }
 }

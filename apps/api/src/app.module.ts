@@ -10,6 +10,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { MaterialsModule } from './modules/materials/materials.module';
+import { PointsModule } from './modules/points/points.module';
 import { SecurityServicesModule } from './modules/security/security.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { SiteModule } from './modules/site/site.module';
@@ -28,6 +29,7 @@ import { StorageModule } from './modules/storage/storage.module';
     StorageModule,
     AuthModule,
     MaterialsModule,
+    PointsModule,
     SiteModule,
     AdminModule,
   ],

@@ -1,5 +1,7 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { beijingParts, shiftMonth } from '../../common/beijing-time';
+import { AuthUser } from '../../common/decorators';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 
@@ -16,25 +18,8 @@ type PeriodParts = { dayKey: string; monthKey: string };
 type Prepared = {
   config: QuotaConfig;
   parts: PeriodParts;
+  exempt: boolean;
 };
-
-function beijingParts(date = new Date()): PeriodParts {
-  const shifted = new Date(date.getTime() + 8 * 3600 * 1000);
-  const y = shifted.getUTCFullYear();
-  const m = shifted.getUTCMonth() + 1;
-  const d = shifted.getUTCDate();
-  const p = (n: number) => String(n).padStart(2, '0');
-  return {
-    dayKey: `${y}-${p(m)}-${p(d)}`,
-    monthKey: `${y}-${p(m)}`,
-  };
-}
-
-function shiftMonth(monthKey: string, offset: number) {
-  const [y, m] = monthKey.split('-').map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + offset, 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-}
 
 function toInt(v: any, fallback: number, min: number, max: number) {
   const n = Number(v);
@@ -61,7 +46,7 @@ export class DownloadQuotaService {
     };
   }
 
-  private async summary(userId: number, config: QuotaConfig) {
+  private async summary(userId: number, config: QuotaConfig, exempt = false) {
     const { dayKey, monthKey } = beijingParts();
     const rows = await this.prisma.downloadUsage.findMany({
       where: {
@@ -76,41 +61,44 @@ export class DownloadQuotaService {
     const day = rows.find((r) => r.periodType === 'day')?.count || 0;
     const month = rows.find((r) => r.periodType === 'month')?.count || 0;
     return {
-      enabled: config.enabled,
+      enabled: config.enabled && !exempt,
+      exempt,
       daily: {
         used: day,
-        limit: config.dailyLimit,
-        remaining: config.dailyLimit > 0 ? Math.max(0, config.dailyLimit - day) : null,
+        limit: exempt ? 0 : config.dailyLimit,
+        remaining: !exempt && config.dailyLimit > 0 ? Math.max(0, config.dailyLimit - day) : null,
         periodKey: dayKey,
       },
       monthly: {
         used: month,
-        limit: config.monthlyLimit,
-        remaining: config.monthlyLimit > 0 ? Math.max(0, config.monthlyLimit - month) : null,
+        limit: exempt ? 0 : config.monthlyLimit,
+        remaining: !exempt && config.monthlyLimit > 0 ? Math.max(0, config.monthlyLimit - month) : null,
         periodKey: monthKey,
       },
     };
   }
 
   /** 供用户中心展示剩余额度 */
-  async getSummary(userId: number) {
-    return this.summary(userId, await this.getConfig());
+  async getSummary(user: AuthUser) {
+    return this.summary(user.id, await this.getConfig(), user.isSuperAdmin);
   }
 
   /** 发下载令牌前预检：已满额或下载被冻结时直接拒绝，避免发无效链接 */
-  async assertCanDownload(userId: number) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+  async assertCanDownload(user: AuthUser) {
+    const row = await this.prisma.user.findUnique({
+      where: { id: user.id },
       select: { downloadDisabled: true, status: true },
     });
-    if (!user) throw new ForbiddenException('用户不存在');
-    if (user.status !== 'active') throw new ForbiddenException('账号状态异常');
-    if (user.downloadDisabled) throw new ForbiddenException('下载功能已被管理员冻结，请联系客服');
+    if (!row) throw new ForbiddenException('用户不存在');
+    if (row.status !== 'active') throw new ForbiddenException('账号状态异常');
+    if (row.downloadDisabled) throw new ForbiddenException('下载功能已被管理员冻结，请联系客服');
 
+    // 仅超级管理员不受每日/每月/连续满额限制
+    if (user.isSuperAdmin) return;
     const config = await this.getConfig();
     if (!config.enabled) return;
 
-    const s = await this.summary(userId, config);
+    const s = await this.summary(user.id, config, false);
     if (config.dailyLimit > 0 && s.daily.used >= config.dailyLimit) {
       throw this.quotaError('daily', s.daily.used, config.dailyLimit);
     }
@@ -120,18 +108,18 @@ export class DownloadQuotaService {
   }
 
   /** 在兑换事务开始前准备计数行，避免事务内首次创建发生竞争 */
-  async prepare(userId: number): Promise<Prepared> {
+  async prepare(user: AuthUser): Promise<Prepared> {
     const config = await this.getConfig();
     const parts = beijingParts();
-    if (!config.enabled) return { config, parts };
+    if (user.isSuperAdmin || !config.enabled) return { config, parts, exempt: true };
 
     const createOrIgnore = async (periodType: 'day' | 'month', periodKey: string, limitSnapshot: number) => {
       if (limitSnapshot <= 0) return;
       try {
         await this.prisma.downloadUsage.upsert({
-          where: { userId_periodType_periodKey: { userId, periodType, periodKey } },
+          where: { userId_periodType_periodKey: { userId: user.id, periodType, periodKey } },
           update: {},
-          create: { userId, periodType, periodKey, count: 0, limitSnapshot },
+          create: { userId: user.id, periodType, periodKey, count: 0, limitSnapshot },
         });
       } catch {
         // 并发首次创建时唯一键冲突，行已由另一请求创建，继续走下面的原子 update 即可
@@ -142,7 +130,7 @@ export class DownloadQuotaService {
       createOrIgnore('day', parts.dayKey, config.dailyLimit),
       createOrIgnore('month', parts.monthKey, config.monthlyLimit),
     ]);
-    return { config, parts };
+    return { config, parts, exempt: false };
   }
 
   /**
@@ -150,8 +138,8 @@ export class DownloadQuotaService {
    * updateMany 带 count < limit 条件，并发下只有一个请求能把最后一个名额扣成功。
    */
   async consumeInTx(tx: Prisma.TransactionClient, userId: number, prepared: Prepared) {
-    const { config, parts } = prepared;
-    if (!config.enabled) return;
+    const { config, parts, exempt } = prepared;
+    if (exempt || !config.enabled) return;
 
     if (config.dailyLimit > 0) {
       const ok = await tx.downloadUsage.updateMany({
@@ -171,7 +159,8 @@ export class DownloadQuotaService {
   }
 
   /** 下载成功后检测“连续 N 个自然月满额”，命中则生成风险提醒（不自动封号） */
-  async detectRisk(userId: number) {
+  async detectRisk(userId: number, user: AuthUser) {
+    if (user.isSuperAdmin) return;
     const config = await this.getConfig();
     if (!config.enabled || !config.riskEnabled || config.monthlyLimit <= 0) return;
 

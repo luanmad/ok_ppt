@@ -1,5 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { decryptSecret, encryptSecret } from '../../common/secret-crypto';
+import { envBool, envNumber, envString } from '../../config/config';
 import { PrismaService } from '../../prisma/prisma.service';
+
+const MAIL_CODE_KEY = 'mailAuthCodeEnc';
 
 export const DEFAULT_SETTINGS = {
   siteName: '职业规划资料站',
@@ -30,6 +34,26 @@ export const DEFAULT_SETTINGS = {
     riskMonths: 4,
     riskEnabled: true,
   },
+  points: {
+    enabled: true,
+    registerBonus: 30,
+    inviterBonus: 30,
+    inviteeBonus: 15,
+    checkInEnabled: true,
+    checkInBonus: 20,
+    mbPerPoint: 1,
+    minCost: 1,
+  },
+  mail: {
+    enabled: true,
+    host: 'smtp.163.com',
+    port: 465,
+    secure: true,
+    fromEmail: '',
+    fromName: '职业规划资料站',
+    authCodeConfigured: false,
+    authCodeSource: 'none',
+  },
 } as const;
 
 export type SiteSettings = typeof DEFAULT_SETTINGS;
@@ -37,13 +61,23 @@ export type SiteSettings = typeof DEFAULT_SETTINGS;
 /** 可选主题键，后台只允许写入这些值 */
 export const THEMES = ['navy', 'apple', 'red', 'ink', 'gold', 'teal'];
 
+function toInt(v: any, fallback: number, min: number, max: number) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
 @Injectable()
 export class SettingsService {
+  private readonly logger = new Logger('Settings');
+
   constructor(private readonly prisma: PrismaService) {}
 
   private merge(stored: Record<string, any>): any {
     const base: any = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
     for (const [k, v] of Object.entries(stored || {})) {
+      // 只接受已声明的配置键，避免敏感密文等内部键通过 API 泄漏
+      if (!(k in DEFAULT_SETTINGS)) continue;
       if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object') {
         base[k] = { ...base[k], ...v };
       } else {
@@ -53,17 +87,79 @@ export class SettingsService {
     return base;
   }
 
-  async getAll(): Promise<any> {
+  private async stored(): Promise<Record<string, any>> {
     const rows = await this.prisma.siteSetting.findMany();
-    const stored: Record<string, any> = {};
+    const out: Record<string, any> = {};
     for (const row of rows) {
       try {
-        stored[row.key] = JSON.parse(row.value);
+        out[row.key] = JSON.parse(row.value);
       } catch {
-        stored[row.key] = row.value;
+        out[row.key] = row.value;
       }
     }
-    return this.merge(stored);
+    return out;
+  }
+
+  async getAll(): Promise<any> {
+    const stored = await this.stored();
+    const all = this.merge(stored);
+
+    // 发件邮箱/授权码：DB 密文优先，其次环境变量；对外只暴露是否已配置，不返回密文
+    const enc = stored[MAIL_CODE_KEY];
+    let dbCode = '';
+    if (typeof enc === 'string' && enc) {
+      try {
+        dbCode = decryptSecret(enc);
+      } catch (e: any) {
+        this.logger.error(`邮件授权码解密失败：${e?.message}`);
+      }
+    }
+    const envEmail = envString('SMTP_USER', '');
+    const envCode = envString('SMTP_AUTH_CODE', '');
+    all.mail.fromEmail = all.mail.fromEmail || envEmail || 'luanmad_okppt@163.com';
+    all.mail.host = all.mail.host || envString('SMTP_HOST', 'smtp.163.com');
+    all.mail.port = Number(all.mail.port) || envNumber('SMTP_PORT', 465);
+    all.mail.secure = all.mail.secure !== false;
+    all.mail.fromName = all.mail.fromName || envString('MAIL_FROM_NAME', '职业规划资料站');
+    all.mail.authCodeConfigured = !!dbCode || !!envCode;
+    all.mail.authCodeSource = dbCode ? 'database' : envCode ? 'env' : 'none';
+    delete (all.mail as any).authCode;
+    return all;
+  }
+
+  /** 仅供服务端发送邮件使用，包含解密后的授权码 */
+  async getMailConfig(): Promise<{
+    enabled: boolean;
+    host: string;
+    port: number;
+    secure: boolean;
+    fromEmail: string;
+    fromName: string;
+    authCode: string;
+    source: 'database' | 'env' | 'none';
+  }> {
+    const all = await this.getAll();
+    const stored = await this.stored();
+    const enc = stored[MAIL_CODE_KEY];
+    let dbCode = '';
+    if (typeof enc === 'string' && enc) {
+      try {
+        dbCode = decryptSecret(enc);
+      } catch (e: any) {
+        this.logger.error(`邮件授权码解密失败：${e?.message}`);
+      }
+    }
+    const envCode = envString('SMTP_AUTH_CODE', '');
+    return {
+      enabled: all.mail.enabled !== false,
+      host: String(all.mail.host || 'smtp.163.com'),
+      port: toInt(all.mail.port, 465, 1, 65535),
+      secure: all.mail.secure !== false,
+      fromEmail: String(all.mail.fromEmail || envString('SMTP_USER', 'luanmad_okppt@163.com')),
+      fromName: String(all.mail.fromName || '职业规划资料站'),
+      authCode: dbCode || envCode,
+      source: dbCode ? 'database' : envCode ? 'env' : 'none',
+    };
   }
 
   async getPublic() {
@@ -83,6 +179,44 @@ export class SettingsService {
       seoKeywords: all.seoKeywords,
       features: all.features,
       downloadQuota: all.downloadQuota,
+      points: {
+        enabled: all.points.enabled !== false,
+        registerBonus: all.points.registerBonus,
+        inviterBonus: all.points.inviterBonus,
+        inviteeBonus: all.points.inviteeBonus,
+        checkInEnabled: all.points.checkInEnabled !== false,
+        checkInBonus: all.points.checkInBonus,
+        mbPerPoint: all.points.mbPerPoint,
+        minCost: all.points.minCost,
+      },
+    };
+  }
+
+  private sanitizePoints(value: any) {
+    const v = value || {};
+    return {
+      enabled: v.enabled !== false,
+      registerBonus: toInt(v.registerBonus, 30, 0, 100000),
+      inviterBonus: toInt(v.inviterBonus, 30, 0, 100000),
+      inviteeBonus: toInt(v.inviteeBonus, 15, 0, 100000),
+      checkInEnabled: v.checkInEnabled !== false,
+      checkInBonus: toInt(v.checkInBonus, 20, 0, 100000),
+      mbPerPoint: toInt(v.mbPerPoint, 1, 1, 1000),
+      minCost: toInt(v.minCost, 1, 1, 10000),
+    };
+  }
+
+  private sanitizeMail(value: any) {
+    const v = value || {};
+    const email = String(v.fromEmail || '').trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('发件邮箱格式不正确');
+    return {
+      enabled: v.enabled !== false,
+      host: String(v.host || 'smtp.163.com').trim().slice(0, 120),
+      port: toInt(v.port, 465, 1, 65535),
+      secure: v.secure !== false,
+      fromEmail: email,
+      fromName: String(v.fromName || '职业规划资料站').trim().slice(0, 60),
     };
   }
 
@@ -90,15 +224,39 @@ export class SettingsService {
     const changes = patch || {};
     for (const [key, value] of Object.entries(changes)) {
       if (!(key in DEFAULT_SETTINGS)) continue;
+
       if (key === 'theme' && !THEMES.includes(String(value))) continue;
-      const json = JSON.stringify(value);
-      await this.prisma.siteSetting.upsert({
-        where: { key },
-        update: { value: json, updatedBy: adminId },
-        create: { key, value: json, updatedBy: adminId },
-      });
+
+      if (key === 'points') {
+        await this.save('points', this.sanitizePoints(value), adminId);
+        continue;
+      }
+
+      if (key === 'mail') {
+        const mail = this.sanitizeMail(value);
+        const rawAuthCode = typeof (value as any)?.authCode === 'string' ? (value as any).authCode.trim() : '';
+        // 授权码只保存 AES-256-GCM 密文，绝不写入 mail 明文对象
+        if (rawAuthCode) {
+          await this.save(MAIL_CODE_KEY, encryptSecret(rawAuthCode), adminId);
+        } else if ((value as any)?.clearAuthCode === true) {
+          await this.prisma.siteSetting.deleteMany({ where: { key: MAIL_CODE_KEY } });
+        }
+        await this.save('mail', mail, adminId);
+        continue;
+      }
+
+      await this.save(key, value, adminId);
     }
     return this.getAll();
+  }
+
+  private async save(key: string, value: any, adminId: number) {
+    const json = JSON.stringify(value);
+    await this.prisma.siteSetting.upsert({
+      where: { key },
+      update: { value: json, updatedBy: adminId },
+      create: { key, value: json, updatedBy: adminId },
+    });
   }
 
   /** 上传新 Logo 后调用：把旧的一对 Logo 压入历史栈，再写入新地址 */

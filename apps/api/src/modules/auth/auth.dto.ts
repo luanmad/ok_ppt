@@ -44,6 +44,12 @@ export class RegisterDto {
   @Length(6, 6, { message: '验证码为 6 位数字' })
   code: string;
 
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  inviteCode?: string;
+
   @IsString()
   captchaId: string;
 

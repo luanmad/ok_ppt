@@ -26,6 +26,9 @@ export function buildUserContext(user: any): AuthUser {
     roles: effectiveRoles,
     permissions: [...permissions],
     isVip: effectiveRoles.includes('VIP') || effectiveRoles.includes('SUPER_ADMIN'),
+    isSuperAdmin: effectiveRoles.includes('SUPER_ADMIN'),
+    points: Number(user.points) || 0,
+    referralCode: user.referralCode ?? null,
     vipExpireAt: user.vipExpireAt ?? null,
     status: user.status,
   };

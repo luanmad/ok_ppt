@@ -14,6 +14,9 @@ export interface AuthUser {
   roles: string[];
   permissions: string[];
   isVip: boolean;
+  isSuperAdmin: boolean;
+  points: number;
+  referralCode: string | null;
   vipExpireAt: Date | null;
   status: string;
 }

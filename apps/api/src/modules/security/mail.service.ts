@@ -1,6 +1,7 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import nodemailer, { Transporter } from 'nodemailer';
-import { envBool, envNumber, envString } from '../../config/config';
+import { envBool } from '../../config/config';
+import { SettingsService } from '../settings/settings.service';
 
 const SCENE_TEXT: Record<string, string> = {
   register: '注册',
@@ -8,44 +9,53 @@ const SCENE_TEXT: Record<string, string> = {
   reset: '重置密码',
 };
 
-/** 邮件服务：163 邮箱 SMTP（授权码只从环境变量读取，不落库不入仓） */
+/** 邮件服务：发件邮箱与授权码从超管后台读取（授权码加密存储），环境变量作为初始回退 */
 @Injectable()
 export class MailService {
   private readonly logger = new Logger('Mail');
   private transporter: Transporter | null = null;
+  private cacheKey = '';
 
-  private getTransporter(): Transporter {
-    if (this.transporter) return this.transporter;
-    const host = envString('SMTP_HOST', 'smtp.163.com');
-    const port = envNumber('SMTP_PORT', 465);
-    const secure = envBool('SMTP_SECURE', true);
-    this.transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure,
+  constructor(private readonly settings: SettingsService) {}
+
+  private async getTransporter(cfg: {
+    host: string;
+    port: number;
+    secure: boolean;
+    fromEmail: string;
+    authCode: string;
+  }): Promise<Transporter> {
+    const key = [cfg.host, cfg.port, cfg.secure, cfg.fromEmail, cfg.authCode].join('|');
+    if (this.transporter && this.cacheKey === key) return this.transporter;
+    const transport = nodemailer.createTransport({
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
       auth: {
-        user: envString('SMTP_USER', 'luanmad@163.com'),
-        pass: envString('SMTP_AUTH_CODE'),
+        user: cfg.fromEmail,
+        pass: cfg.authCode,
       },
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 20_000,
     } as any);
-    return this.transporter;
+    this.transporter = transport;
+    this.cacheKey = key;
+    return transport;
   }
 
   async sendVerificationCode(email: string, code: string, scene: string) {
-    const authCode = envString('SMTP_AUTH_CODE');
-    if (!authCode) {
-      if (envBool('MAIL_DEV_FALLBACK', true)) {
-        this.logger.warn(`[DEV] 未配置 SMTP_AUTH_CODE，邮箱 ${email} 的${SCENE_TEXT[scene] || ''}验证码：${code}`);
+    const cfg = await this.settings.getMailConfig();
+    if (!cfg.enabled || !cfg.authCode || !cfg.fromEmail) {
+      if (envBool('MAIL_DEV_FALLBACK', false)) {
+        this.logger.warn(`[DEV] 邮件服务未配置，邮箱 ${email} 的${SCENE_TEXT[scene] || ''}验证码：${code}`);
         return { delivered: false, devCode: code };
       }
       throw new ServiceUnavailableException('邮件服务尚未配置，请联系管理员');
     }
 
-    const fromName = envString('MAIL_FROM_NAME', '职业规划资料站');
-    const from = `${fromName} <${envString('SMTP_USER', 'luanmad@163.com')}>`;
+    const fromName = cfg.fromName || '职业规划资料站';
+    const from = `${fromName} <${cfg.fromEmail}>`;
     const subject = `【${fromName}】${SCENE_TEXT[scene] || ''}验证码`;
     const html = `
       <div style="font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;max-width:520px;margin:0 auto;padding:28px 24px;background:#F9F9F9;border-radius:16px;">
@@ -57,14 +67,15 @@ export class MailService {
 
     const text = `【${fromName}】${SCENE_TEXT[scene] || ''}验证码：${code}（5 分钟内有效）`;
     try {
-      await this.getTransporter().sendMail({
+      const transporter = await this.getTransporter(cfg);
+      await transporter.sendMail({
         from,
         to: email,
         subject,
         text,
         html,
       });
-      return { delivered: true };
+      return { delivered: true, source: cfg.source };
     } catch (e: any) {
       this.logger.error(`发送邮件失败：${e?.message}`);
       throw new ServiceUnavailableException('验证码邮件发送失败，请稍后重试或联系管理员');
