@@ -15,6 +15,7 @@ export type MaterialItem = {
   previewCount: number;
   hasPreview: boolean;
   canPreview: boolean;
+  docVipOnly?: boolean;
   coverUrl: string | null;
 };
 
@@ -27,6 +28,7 @@ export type SiteInfo = {
     logoDarkUrl: string;
     theme: string;
     heroBadge: string;
+    previewLimit?: number;
     heroTitle: string;
     heroDesc: string;
     notice: string;

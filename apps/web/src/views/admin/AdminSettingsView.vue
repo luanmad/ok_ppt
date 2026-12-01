@@ -21,6 +21,12 @@
           <el-form-item label="首屏标签">
             <el-input v-model="form.heroBadge" maxlength="40" placeholder="如：2025 职业生涯规划 · 资料库" />
           </el-form-item>
+          <el-form-item label="全站预览页数">
+            <div class="limit-row">
+              <el-input-number v-model="form.previewLimit" :min="0" :max="500" :step="1" controls-position="right" />
+              <span class="limit-tip">0 = 全部展示；填 10 表示所有角色都只能看到前 10 页</span>
+            </div>
+          </el-form-item>
           <el-form-item label="首页主标题">
             <el-input v-model="form.heroTitle" maxlength="60" />
           </el-form-item>
@@ -332,6 +338,7 @@ const form = reactive<any>({
   logoDarkUrl: '/brand/logo-dark.png',
   theme: 'navy',
   heroBadge: '2025 职业生涯规划 · 资料库',
+  previewLimit: 0,
   heroTitle: '',
   heroDesc: '',
   notice: '',
@@ -400,6 +407,7 @@ async function load() {
       logoDarkUrl: data.logoDarkUrl || '/brand/logo-dark.png',
       theme: data.theme || 'navy',
       heroBadge: data.heroBadge || '2025 职业生涯规划 · 资料库',
+      previewLimit: Number(data.previewLimit) || 0,
       heroTitle: data.heroTitle || '',
       heroDesc: data.heroDesc || '',
       notice: data.notice || '',
@@ -515,6 +523,17 @@ onMounted(load);
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(186px, 1fr));
   gap: 12px;
+}
+.limit-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.limit-tip {
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.5;
 }
 .theme-card {
   display: flex;

@@ -15,6 +15,8 @@ export const DEFAULT_SETTINGS = {
   logoHistory: [] as any[],
   theme: 'navy',
   heroBadge: '2025 职业生涯规划 · 资料库',
+  /** 全站统一预览页数：0 表示全部展示；正整数表示所有人最多看前 N 页 */
+  previewLimit: 0,
   heroTitle: '把你的职业规划，做成一份拿得出手的作品',
   heroDesc: '2,195 份专业职业规划 PPT 范本（含 103 套通用模板），覆盖计算机、临床医学、学前教育等 360+ 专业方向，在线逐页预览、按需下载。',
   notice: '',
@@ -105,6 +107,7 @@ export class SettingsService {
   async getAll(): Promise<any> {
     const stored = await this.stored();
     const all = this.merge(stored);
+    all.previewLimit = toInt(all.previewLimit, 0, 0, 500);
 
     // 发件邮箱/授权码：DB 密文优先，其次环境变量；对外只暴露是否已配置，不返回密文
     const enc = stored[MAIL_CODE_KEY];
@@ -174,6 +177,7 @@ export class SettingsService {
       logoDarkUrl: all.logoDarkUrl,
       theme: all.theme,
       heroBadge: all.heroBadge,
+      previewLimit: all.previewLimit,
       heroTitle: all.heroTitle,
       heroDesc: all.heroDesc,
       notice: all.notice,
@@ -229,6 +233,11 @@ export class SettingsService {
       if (!(key in DEFAULT_SETTINGS)) continue;
 
       if (key === 'theme' && !THEMES.includes(String(value))) continue;
+
+      if (key === 'previewLimit') {
+        await this.save('previewLimit', toInt(value, 0, 0, 500), adminId);
+        continue;
+      }
 
       if (key === 'points') {
         await this.save('points', this.sanitizePoints(value), adminId);

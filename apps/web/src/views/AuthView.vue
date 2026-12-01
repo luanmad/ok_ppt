@@ -69,7 +69,7 @@
                 <input v-model.trim="loginForm.captchaCode" maxlength="4" placeholder="输入右侧 4 位字符" />
                 <button type="button" class="captcha" :title="'点击刷新'" @click="refreshCaptcha">
                   <img v-if="captcha.svgDataUrl" :src="captcha.svgDataUrl" alt="图形验证码" />
-                  <span v-else class="captcha-loading">加载中…</span>
+                  <span v-else class="captcha-loading">{{ captcha.error ? '点击重试' : '加载中…' }}</span>
                 </button>
               </div>
             </div>
@@ -123,7 +123,7 @@
                 <input v-model.trim="regForm.captchaCode" maxlength="4" placeholder="发送验证码前需填写" />
                 <button type="button" class="captcha" @click="refreshCaptcha">
                   <img v-if="captcha.svgDataUrl" :src="captcha.svgDataUrl" alt="图形验证码" />
-                  <span v-else class="captcha-loading">加载中…</span>
+                  <span v-else class="captcha-loading">{{ captcha.error ? '点击重试' : '加载中…' }}</span>
                 </button>
               </div>
             </div>
@@ -161,7 +161,7 @@
                 <input v-model.trim="resetForm.captchaCode" maxlength="4" placeholder="填写后获取邮箱验证码" />
                 <button type="button" class="captcha" @click="refreshCaptcha">
                   <img v-if="captcha.svgDataUrl" :src="captcha.svgDataUrl" alt="图形验证码" />
-                  <span v-else class="captcha-loading">加载中…</span>
+                  <span v-else class="captcha-loading">{{ captcha.error ? '点击重试' : '加载中…' }}</span>
                 </button>
               </div>
             </div>
@@ -220,17 +220,25 @@ const sending = ref(false);
 const countdown = ref(0);
 const agreed = ref(true);
 
-const captcha = reactive<{ id: string; svgDataUrl: string; code?: string }>({ id: '', svgDataUrl: '', code: undefined });
+const captcha = reactive<{ id: string; svgDataUrl: string; code?: string; error?: string }>({
+  id: '',
+  svgDataUrl: '',
+  code: undefined,
+  error: undefined,
+});
 
 const loginForm = reactive({ account: '', password: '', captchaCode: '' });
 const regForm = reactive({ email: '', phone: '', password: '', code: '', captchaCode: '', inviteCode: '' });
 const resetForm = reactive({ email: '', password: '', code: '', captchaCode: '' });
 
 const tabTitle = computed(() => ({ login: '欢迎回来', register: '创建你的账号', reset: '重置登录密码' }[tab.value]));
+const previewScope = computed(() =>
+  site.settings?.previewLimit ? `前 ${site.settings.previewLimit} 页` : '全部分页',
+);
 const tabDesc = computed(() =>
   ({
     login: '登录后即可查看每份资料的分页预览',
-    register: '免费注册即送积分，可预览全部分页并按积分下载',
+    register: `免费注册即送积分，可预览${previewScope.value}并按积分下载`,
     reset: '通过注册邮箱验证身份，重设新密码',
   }[tab.value]),
 );
@@ -253,13 +261,16 @@ function switchTab(t: Tab) {
 }
 
 async function refreshCaptcha() {
+  captcha.error = undefined;
   try {
     const c = await api.captcha();
     captcha.id = c.id;
     captcha.svgDataUrl = c.svgDataUrl;
     captcha.code = c.code;
-  } catch {
-    /* ignore */
+  } catch (e: any) {
+    captcha.id = '';
+    captcha.svgDataUrl = '';
+    captcha.error = errorMessage(e, '验证码加载失败，点击重试');
   }
 }
 
@@ -374,8 +385,9 @@ onMounted(async () => {
     regForm.inviteCode = invite.trim().toUpperCase();
     tab.value = 'register';
   }
-  await site.fetch();
-  await refreshCaptcha();
+  // 验证码不依赖站点配置，先加载；站点配置失败也不能把它卡在“加载中”
+  refreshCaptcha();
+  await site.fetch().catch(() => undefined);
 });
 </script>
 

@@ -70,10 +70,11 @@
                     <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.7" />
                   </svg>
                 </span>
-                <h3>登录后即可查看分页预览</h3>
-                <p>免费注册账号即可预览每一页内容，确认风格与结构后再决定是否下载。</p>
-                <RouterLink to="/login" class="pill primary">免费登录 / 注册</RouterLink>
-                <span class="lock-tip">本站不保存任何个人敏感信息</span>
+                <h3>{{ detail.docVipOnly ? '该 Word 文档仅 VIP 会员和超管可预览' : '登录后即可查看分页预览' }}</h3>
+                <p v-if="detail.docVipOnly">普通会员可查看资料信息，但不能预览或下载该 Word 文档；开通 VIP 后即可在线预览全文并下载原件。</p>
+                <p v-else>免费注册账号即可预览每一页内容，确认风格与结构后再决定是否下载。</p>
+                <RouterLink v-if="!auth.isLoggedIn" to="/login" class="pill primary">免费登录 / 注册</RouterLink>
+                <span v-else class="lock-tip">{{ site.settings?.vipContact || '请联系站点管理员开通 VIP' }}</span>
               </div>
             </div>
           </template>
@@ -93,12 +94,11 @@
         </div>
 
         <div v-if="detail && detail.lockedPreviewPages > 0" class="preview-lock">
-          <span class="pl-badge">VIP</span>
+          <span class="pl-badge">预览范围</span>
           <div class="pl-text">
-            <strong>普通会员可预览前 {{ detail.previewLimit }} 页</strong>
-            <span>本资料共 {{ detail.pageCount }} 页，还有 {{ detail.lockedPreviewPages }} 页仅 VIP 可看</span>
+            <strong>本站统一展示前 {{ detail.previewLimit }} 页</strong>
+            <span>本资料共 {{ detail.pageCount }} 页，剩余 {{ detail.lockedPreviewPages }} 页不在线展示</span>
           </div>
-          <a class="pl-link" href="#vip-contact">开通 VIP 查看全部</a>
         </div>
 
         <div v-if="detail" class="info card">
@@ -164,9 +164,10 @@
             <div class="vip-box" id="vip-contact">
               <div class="vip-line">
                 <span class="vip-badge">VIP</span>
-                <strong>VIP 会员可直接下载原件</strong>
+                <strong>{{ detail?.docVipOnly ? '该 Word 文档仅 VIP 会员 / 超管可下载' : 'VIP 会员可直接下载原件' }}</strong>
               </div>
-              <p>一期 VIP 采用人工发放，请联系管理员开通后即可无限下载。</p>
+              <p v-if="detail?.docVipOnly">普通会员不支持该 Word 文档的预览与下载，开通 VIP 后可查看全文并下载原件。</p>
+              <p v-else>一期 VIP 采用人工发放，请联系管理员开通后即可无限下载。</p>
               <span class="contact">{{ site.settings?.vipContact || '请联系站点管理员开通 VIP' }}</span>
             </div>
           </template>
@@ -224,14 +225,21 @@ const requesting = ref(false);
 let pollTimer: any = null;
 let pollCount = 0;
 
+const previewScope = computed(() =>
+  detail.value?.previewLimit ? `前 ${detail.value.previewLimit} 页` : '全部页面',
+);
+
 const permState = computed(() => {
   if (!auth.isLoggedIn) {
     return { icon: 'lock', tone: 'gray', title: '当前身份：游客', desc: '登录后可查看分页预览图' };
   }
-  if (auth.isVip) {
-    return { icon: 'vip', tone: 'gold', title: '当前身份：VIP 会员', desc: '可预览并下载全部原件，不扣积分' };
+  if (detail.value?.docVipOnly && !auth.isVip) {
+    return { icon: 'lock', tone: 'gray', title: '当前身份：普通会员', desc: '该 Word 文档仅 VIP 会员和超管可预览、下载' };
   }
-  return { icon: 'user', tone: 'blue', title: '当前身份：普通会员', desc: '可预览前 10 页，下载原件按文件大小消耗积分' };
+  if (auth.isVip) {
+    return { icon: 'vip', tone: 'gold', title: '当前身份：VIP 会员', desc: `可预览${previewScope.value}，下载原件不扣积分` };
+  }
+  return { icon: 'user', tone: 'blue', title: '当前身份：普通会员', desc: `可预览${previewScope.value}，下载原件按文件大小消耗积分` };
 });
 
 const downloadButtonText = computed(() => {
