@@ -343,6 +343,9 @@ export class MaterialsService {
       include: { pages: { take: 1, select: { pageNo: true } } },
     });
     if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
+    if (m.ext === '.doc' || m.ext === '.docx') {
+      throw new BadRequestException('Word 文档的预览图由导入流水线生成，请在服务器执行 scripts/import-word-docs.py 重试');
+    }
     if (m.pages.length > 0) return { queued: false, reason: 'ready', message: '预览图已就绪，请刷新页面' };
     if (previewJobs.has(code)) return { queued: false, reason: 'running', message: '预览图正在生成，请稍后刷新' };
 

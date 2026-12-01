@@ -45,8 +45,9 @@
                 </svg>
               </div>
               <h3>预览图正在生成</h3>
-              <p>这份资料还没有导出预览图。系统会在后台自动转码，通常 10–40 秒完成；也可以手动触发一次。</p>
-              <button class="pill primary gen-btn" :disabled="requesting" @click="requestGen">
+              <p v-if="detail.docVipOnly">该 Word 文档的预览图由导入流程生成，请联系站点管理员重新导入。</p>
+              <p v-else>这份资料还没有导出预览图。系统会在后台自动转码，通常 10–40 秒完成；也可以手动触发一次。</p>
+              <button v-if="!detail.docVipOnly" class="pill primary gen-btn" :disabled="requesting" @click="requestGen">
                 {{ requesting ? '已提交，正在生成…' : '立即生成预览' }}
               </button>
             </div>

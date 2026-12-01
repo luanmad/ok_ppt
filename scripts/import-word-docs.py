@@ -32,8 +32,12 @@ PREVIEW_ROOT = ROOT / 'data' / 'materials' / 'preview'
 TMP_PDF = ROOT / 'data' / 'tmp' / 'word-pdf'
 CATALOG_SUBDIR = '9000份专业职业生涯规划书【word➕ppt】成品'
 
-LABEL_RE = re.compile(r'(姓名|汇报人|主讲人|报告人|作者)\s*[：:]\s*([^\s，,。；;、：:\r\n\t]{2,12})')
-BAD_NAME_WORDS = ('专业', '学校', '班级', '学号', '电话', '邮箱', '日期', '时间', '目标', '职业')
+LABEL_RE = re.compile(r'(姓名|汇报人|主讲人|报告人|作者)[ \t]*[：:][ \t]*([^\s，,。；;、：:\r\n\t]{2,12})')
+BAD_NAME_WORDS = (
+    '专业', '学校', '学院', '班级', '学号', '电话', '邮箱', '日期', '时间',
+    '目标', '职业', '年级', '性别', '年龄', '民族', '籍贯', '政治面貌',
+    '学历', '联系方式', '出生', '住址', '指导',
+)
 
 
 def load_env():
@@ -114,31 +118,74 @@ def replace_range(rng, find: str, repl: str):
     )
 
 
-def replace_in_doc(doc, find: str, repl: str):
-    # 正文
-    replace_range(doc.Content, find, repl)
-    # 页眉页脚（很多模板把“小轩素材”放在页脚）
+def iter_shapes(shapes):
+    for i in range(1, shapes.Count + 1):
+        shape = shapes.Item(i)
+        try:
+            tr = shape.TextFrame.TextRange
+            yield tr
+        except Exception:
+            pass
+        try:
+            if shape.Type == 6:  # msoGroup
+                yield from iter_shapes(shape.GroupItems)
+        except Exception:
+            pass
+
+
+def iter_story_ranges(doc):
+    yield doc.Content
     try:
         for i in range(1, doc.Sections.Count + 1):
             section = doc.Sections.Item(i)
             for coll_name in ('Headers', 'Footers'):
                 coll = getattr(section, coll_name)
                 for j in range(1, coll.Count + 1):
-                    replace_range(coll.Item(j).Range, find, repl)
+                    yield coll.Item(j).Range
     except Exception:
         pass
+    try:
+        yield from iter_shapes(doc.Shapes)
+    except Exception:
+        pass
+
+
+def replace_in_doc(doc, find: str, repl: str):
+    # 正文、页眉页脚、封面文本框
+    for rng in iter_story_ranges(doc):
+        replace_range(rng, find, repl)
+
+
+def fill_blank_names(doc):
+    labels = r'(姓名|汇报人|主讲人|报告人|作者)'
+    pattern = re.compile(labels + r'[ \t]*[：:][ \t_＿\-—]*')
+
+    for rng in iter_story_ranges(doc):
+        try:
+            paragraphs = rng.Paragraphs
+            for i in range(1, paragraphs.Count + 1):
+                para = paragraphs.Item(i)
+                text = para.Range.Text.replace('\r', '').replace('\x07', '').strip()
+                m = pattern.fullmatch(text)
+                if m:
+                    r = para.Range
+                    r.SetRange(r.Start, r.End - 1)
+                    r.Text = f'{m.group(1)}：张三'
+        except Exception:
+            continue
 
 
 def process_word(src: Path, dest: Path, pdf: Path, title: str):
     import win32com.client as win32
 
-    app = win32.DispatchEx('Word.Application')
+    # 本机 Microsoft Word 未激活，会卡在激活向导；WPS Writer 的 COM 接口与 Word 兼容
+    app = win32.DispatchEx('KWPS.Application')
     app.Visible = False
     app.DisplayAlerts = 0
     app.Options.SaveInterval = 0
     doc = None
     try:
-        doc = app.Documents.Open(str(src), ReadOnly=True, AddToRecentFiles=False, Visible=False)
+        doc = app.Documents.Open(str(src), ReadOnly=True, AddToRecentFiles=False)
         try:
             doc.TrackRevisions = False
         except Exception:
@@ -146,7 +193,7 @@ def process_word(src: Path, dest: Path, pdf: Path, title: str):
 
         text = ''
         try:
-            text = doc.Content.Text
+            text = '\n'.join(rng.Text for rng in iter_story_ranges(doc))
         except Exception:
             pass
         names = extract_names(text)
@@ -154,7 +201,7 @@ def process_word(src: Path, dest: Path, pdf: Path, title: str):
             replace_in_doc(doc, phrase, '')
         for name in names:
             replace_in_doc(doc, name, '张三')
-        # 再清一次：替换姓名后可能留下来的空括号/连续空格
+        fill_blank_names(doc)
         replace_in_doc(doc, '小轩素材', '')
         replace_in_doc(doc, 'xx素材', '')
 
@@ -165,9 +212,23 @@ def process_word(src: Path, dest: Path, pdf: Path, title: str):
         except Exception:
             pass
 
-        fmt = 16 if dest.suffix.lower() == '.docx' else 0  # wdFormatXMLDocument / wdFormatDocument
-        doc.SaveAs2(str(dest), FileFormat=fmt)
-        doc.ExportAsFixedFormat(str(pdf), 17)  # wdExportFormatPDF
+        fmt = 16 if dest.suffix.lower() == '.docx' else 0
+        if dest.exists():
+            dest.unlink()
+        try:
+            doc.SaveAs2(str(dest), FileFormat=fmt)
+        except Exception:
+            doc.SaveAs(str(dest), FileFormat=fmt)
+        if not dest.exists():
+            raise RuntimeError('Word 未生成脱敏副本')
+        if pdf.exists():
+            pdf.unlink()
+        try:
+            doc.ExportAsFixedFormat(str(pdf), 17)
+        except Exception:
+            doc.SaveAs(str(pdf), FileFormat=17)
+        if not pdf.exists():
+            raise RuntimeError('Word 未导出 PDF')
         return names
     finally:
         if doc is not None:
@@ -176,7 +237,7 @@ def process_word(src: Path, dest: Path, pdf: Path, title: str):
             except Exception:
                 pass
         try:
-            app.Quit()
+            app.Quit(0)
         except Exception:
             pass
 
@@ -265,6 +326,8 @@ def main():
     ap.add_argument('--quality', type=int, default=80)
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--folder', default='', help='只处理名称包含该片段的目录')
+    ap.add_argument('--shard-count', type=int, default=1)
+    ap.add_argument('--shard-index', type=int, default=0)
     args = ap.parse_args()
 
     if not CATALOG_ROOT.exists():
@@ -272,6 +335,7 @@ def main():
 
     conn = sqlite3.connect(DB, timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute('PRAGMA busy_timeout=60000')
     by_folder = load_ppt_rows(conn)
     existing = {r['source_rel_path'] for r in conn.execute('SELECT source_rel_path FROM materials').fetchall() if r['source_rel_path']}
 
@@ -280,37 +344,40 @@ def main():
         if args.folder and args.folder not in dp:
             continue
         for f in fs:
+            if f.startswith('~$'):
+                continue
             if f.lower().endswith(('.doc', '.docx')):
                 docs.append(Path(dp) / f)
     docs.sort(key=lambda p: str(p))
     print(f'扫描 Word {len(docs)} 份，PPT 目录 {len(by_folder)} 个')
 
-    paired = []
+    all_pairs = []
     for src in docs:
         rel = os.path.relpath(src, CATALOG_ROOT)
-        if rel in existing:
-            continue
         ppt = choose_ppt(src, rel, by_folder)
         if ppt:
-            paired.append((src, rel, ppt))
-    print(f'可配对 {len(paired)} 份')
+            all_pairs.append((len(all_pairs) + 1, src, rel, ppt))
+    paired = [item for item in all_pairs if item[2] not in existing]
+    print(f'可配对 {len(all_pairs)} 份，待处理 {len(paired)} 份')
+    if args.shard_count > 1:
+        paired = [item for item in paired if item[0] % args.shard_count == args.shard_index]
+        print(f'分片 {args.shard_index + 1}/{args.shard_count}：{len(paired)} 份')
     if args.limit:
         paired = paired[: args.limit]
     if args.dry_run:
-        for src, rel, ppt in paired:
+        for pos, src, rel, ppt in paired:
             print(f'{src.name}  <=  {Path(ppt["source_rel_path"]).name}  ->  {clean_title(src.name)}')
         conn.close()
         return 0
 
     DOC_ROOT.mkdir(parents=True, exist_ok=True)
     TMP_PDF.mkdir(parents=True, exist_ok=True)
-    next_no = next_doc_code(conn)
     result = {'ok': 0, 'skip': 0, 'error': 0}
     errors = []
     started = time.time()
 
-    for i, (src, rel, ppt) in enumerate(paired, 1):
-        code = f'DOC{next_no:05d}'
+    for i, (position, src, rel, ppt) in enumerate(paired, 1):
+        code = f'DOC{position:05d}'
         title = clean_title(src.name) or clean_title(Path(ppt['source_rel_path']).name)
         ext = src.suffix.lower()
         dest = UPLOAD_DOCS / f'{code}{ext}'
@@ -328,7 +395,6 @@ def main():
             insert_material(conn, code, title, src.name, rel, ppt, file_key, file_size, ext, total, pages)
             conn.commit()
             result['ok'] += 1
-            next_no += 1
             print(f'[{i}/{len(paired)}] {code} {title} 页={total} 姓名={names[:4]}')
         except Exception as e:  # noqa: BLE001
             conn.rollback()
