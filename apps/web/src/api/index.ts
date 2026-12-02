@@ -61,8 +61,11 @@ export type SiteInfo = {
     points?: {
       enabled: boolean;
       registerBonus: number;
+      inviteEnabled: boolean;
       inviterBonus: number;
       inviteeBonus: number;
+      inviteTitle: string;
+      inviteDesc: string;
       checkInEnabled: boolean;
       checkInBonus: number;
       mbPerPoint: number;

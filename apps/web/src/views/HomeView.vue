@@ -108,6 +108,25 @@
       </RouterLink>
     </section>
 
+    <section v-if="inviteVisible" class="container promo-wrap">
+      <div class="invite-banner">
+        <span class="invite-icon">
+          <svg viewBox="0 0 24 24" width="22" height="22">
+            <path d="M7 12.5a3 3 0 0 1 0-6h2M17 5.5h-2M7 12.5a3 3 0 0 0 0 6h2M17 18.5h-2M8 9.5h8M8 15.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </span>
+        <div class="invite-copy">
+          <strong>{{ inviteTitle }}</strong>
+          <p>{{ inviteDesc }}</p>
+          <span class="invite-amount">好友注册成功，你得 {{ inviterBonus }} 积分，好友额外得 {{ inviteeBonus }} 积分。</span>
+        </div>
+        <div class="invite-side">
+          <span class="invite-code">邀请码 <b class="num">{{ inviteCode || '—' }}</b></span>
+          <button type="button" class="invite-btn" :disabled="!inviteCode" @click="copyInvite">复制邀请链接</button>
+        </div>
+      </div>
+    </section>
+
     <section v-if="adVisible" class="container ad-wrap">
       <a
         class="ad-banner"
@@ -240,6 +259,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { ElMessage } from 'element-plus';
 import { api, type Category, type MaterialItem } from '@/api';
 import MaterialCard from '@/components/MaterialCard.vue';
 import { useSiteStore } from '@/stores/site';
@@ -262,6 +282,17 @@ const adVisible = computed(
   () => !!ad.value?.enabled && !!(ad.value?.title || ad.value?.subtitle || ad.value?.imageUrl),
 );
 const adTarget = computed(() => (ad.value?.linkUrl && !ad.value.linkUrl.startsWith('/') ? '_blank' : undefined));
+const inviteTitle = computed(() => site.settings?.points?.inviteTitle || '邀请好友，双方得积分');
+const inviteDesc = computed(() => site.settings?.points?.inviteDesc || '好友通过你的邀请链接注册成功后，双方都能获得积分奖励');
+const inviterBonus = computed(() => site.settings?.points?.inviterBonus ?? 30);
+const inviteeBonus = computed(() => site.settings?.points?.inviteeBonus ?? 15);
+const inviteCode = computed(() => auth.user?.referralCode || '');
+const inviteVisible = computed(
+  () =>
+    auth.isLoggedIn &&
+    site.settings?.points?.inviteEnabled !== false &&
+    (inviterBonus.value > 0 || inviteeBonus.value > 0),
+);
 
 const items = ref<MaterialItem[]>([]);
 const total = ref(0);
@@ -386,6 +417,17 @@ function resetAll() {
   page.value = 1;
   syncQuery();
   load();
+}
+
+async function copyInvite() {
+  if (!inviteCode.value) return ElMessage.warning('邀请码生成中，请稍后再试');
+  const link = `${window.location.origin}/login?invite=${encodeURIComponent(inviteCode.value)}`;
+  try {
+    await navigator.clipboard.writeText(link);
+    ElMessage.success('邀请链接已复制');
+  } catch {
+    ElMessage.info(link);
+  }
 }
 
 function go(p: number) {
@@ -847,6 +889,80 @@ h1 {
   transition: background 0.18s ease, color 0.18s ease;
   white-space: nowrap;
 }
+.invite-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 24px;
+  border-radius: 16px;
+  border: 1px solid #cbe7d3;
+  background: linear-gradient(112deg, #f1fbf4 0%, #e7f7ec 55%, #f7fcf2 100%);
+  box-shadow: 0 18px 40px -32px rgba(20, 92, 54, 0.45);
+}
+.invite-icon {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  color: #1e7a49;
+  background: #fff;
+  border: 1px solid #bfe2ca;
+}
+.invite-copy {
+  flex: 1;
+  min-width: 0;
+}
+.invite-copy strong {
+  font-size: 15.5px;
+  color: #145c37;
+}
+.invite-copy p {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: #47705a;
+}
+.invite-amount {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: #6b8d79;
+}
+.invite-side {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.invite-code {
+  font-size: 12px;
+  color: #47705a;
+  white-space: nowrap;
+}
+.invite-code b {
+  margin-left: 4px;
+  font-size: 16px;
+  color: #1e7a49;
+  letter-spacing: 0.06em;
+}
+.invite-btn {
+  height: 38px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #1e7a49;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.invite-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .ad-wrap {
   margin-top: 18px;
 }
@@ -1189,6 +1305,19 @@ h1 {
   .promo-side {
     width: 100%;
     justify-content: space-between;
+    padding-left: 60px;
+  }
+  .invite-banner {
+    flex-wrap: wrap;
+    padding: 16px 18px;
+  }
+  .invite-copy {
+    flex-basis: calc(100% - 60px);
+  }
+  .invite-side {
+    width: 100%;
+    justify-content: space-between;
+    gap: 10px;
     padding-left: 60px;
   }
   .ad-banner {

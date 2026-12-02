@@ -49,11 +49,17 @@
           {{ points.checkIn.checkedIn ? '今日已签到' : checking ? '签到中…' : '立即签到' }}
         </button>
       </div>
-      <div class="acc-item invite-item">
-        <span class="acc-label">邀请好友</span>
+      <div v-if="points.config?.inviteEnabled !== false" class="acc-item invite-item">
+        <span class="acc-label">{{ points.config?.inviteTitle || '邀请好友' }}</span>
         <strong class="num">{{ points.inviteCount }} 人</strong>
-        <small>邀请码 <b class="num">{{ points.referralCode }}</b>，好友注册后你得 {{ points.config?.inviterBonus ?? 30 }} 积分、对方得 {{ points.config?.inviteeBonus ?? 15 }} 积分</small>
+        <small>{{ points.config?.inviteDesc || '好友通过你的邀请链接注册成功后，双方都能获得积分奖励' }}</small>
+        <small>邀请码 <b class="num">{{ points.referralCode }}</b>，好友注册后你得 {{ points.config?.inviterBonus ?? 30 }} 积分、对方额外得 {{ points.config?.inviteeBonus ?? 15 }} 积分</small>
         <button class="pill ghost sm" @click="copyInvite">复制邀请链接</button>
+      </div>
+      <div v-else class="acc-item invite-item invite-off">
+        <span class="acc-label">{{ points.config?.inviteTitle || '邀请好友' }}</span>
+        <strong class="num">暂未开放</strong>
+        <small>邀请奖励当前已关闭，已邀请的用户关系仍保留；重新开启后新注册用户才可继续获得奖励。</small>
       </div>
     </section>
 
@@ -358,6 +364,12 @@ onMounted(async () => {
 .invite-item b {
   color: var(--brand);
   letter-spacing: 0.06em;
+}
+.invite-off {
+  opacity: 0.72;
+}
+.invite-off strong {
+  color: var(--ink-3);
 }
 .tx {
   margin-top: 14px;

@@ -170,16 +170,6 @@
             <span>默认 30</span>
           </div>
           <div class="quota-item">
-            <strong>邀请人奖励</strong>
-            <el-input-number v-model="points.inviterBonus" :min="0" :max="100000" :step="1" />
-            <span>好友注册成功后到账，默认 30</span>
-          </div>
-          <div class="quota-item">
-            <strong>被邀请人奖励</strong>
-            <el-input-number v-model="points.inviteeBonus" :min="0" :max="100000" :step="1" />
-            <span>在注册赠送基础上额外增加，默认 15</span>
-          </div>
-          <div class="quota-item">
             <div class="quota-head">
               <strong>每日签到</strong>
               <el-switch v-model="points.checkInEnabled" />
@@ -204,6 +194,49 @@
         </div>
         <div class="save-row">
           <span class="hint">VIP / 超级管理员免积分；除超级管理员外，所有角色仍受日/月/连续 4 个月满额限制</span>
+          <button class="pill primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button>
+        </div>
+      </section>
+
+      <section class="card block span">
+        <div class="block-head">
+          <div>
+            <h2>邀请用户获取积分</h2>
+            <p>控制邀请注册奖励是否开放、双方各得多少积分，以及前台展示的邀请文案</p>
+          </div>
+          <span class="promo-state" :class="{ on: points.inviteEnabled }">{{ points.inviteEnabled ? '邀请奖励进行中' : '邀请奖励已关闭' }}</span>
+        </div>
+        <div class="quota-grid">
+          <div class="quota-item">
+            <div class="quota-head">
+              <strong>启用邀请奖励</strong>
+              <el-switch v-model="points.inviteEnabled" />
+            </div>
+            <span>关闭后仍保留邀请关系，但不再给邀请人和被邀请人发积分</span>
+          </div>
+          <div class="quota-item">
+            <strong>邀请人获得 M 积分</strong>
+            <el-input-number v-model="points.inviterBonus" :min="0" :max="100000" :step="1" />
+            <span>好友通过邀请链接注册成功后到账，默认 30</span>
+          </div>
+          <div class="quota-item">
+            <strong>被邀请人获得 N 积分</strong>
+            <el-input-number v-model="points.inviteeBonus" :min="0" :max="100000" :step="1" />
+            <span>在注册赠送积分基础上额外增加，默认 15</span>
+          </div>
+          <div class="quota-item">
+            <strong>邀请标题</strong>
+            <el-input v-model="points.inviteTitle" maxlength="40" placeholder="邀请好友，双方得积分" />
+            <span>展示在个人中心和已登录用户首页</span>
+          </div>
+          <div class="quota-item span-two">
+            <strong>邀请说明</strong>
+            <el-input v-model="points.inviteDesc" type="textarea" :rows="2" maxlength="120" placeholder="好友通过你的邀请链接注册成功后，双方都能获得积分奖励" />
+            <span>未登录访客只看到注册/登录提示，不展示任何人的邀请码</span>
+          </div>
+        </div>
+        <div class="save-row">
+          <span class="hint">邀请码和邀请链接只对已登录用户展示；未登录访客通过邀请链接进入注册页时，只预填邀请码</span>
           <button class="pill primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button>
         </div>
       </section>
@@ -524,8 +557,11 @@ const quota = reactive({
 const points = reactive({
   enabled: true,
   registerBonus: 30,
+  inviteEnabled: true,
   inviterBonus: 30,
   inviteeBonus: 15,
+  inviteTitle: '邀请好友，双方得积分',
+  inviteDesc: '好友通过你的邀请链接注册成功后，双方都能获得积分奖励',
   checkInEnabled: true,
   checkInBonus: 20,
   mbPerPoint: 1,

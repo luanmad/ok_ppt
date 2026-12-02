@@ -42,6 +42,21 @@
 
       <main class="form-side">
         <div class="form-card">
+          <div v-if="auth.isLoggedIn" class="logged-box">
+            <strong>你已登录</strong>
+            <p>当前账号：{{ auth.nickname }}。邀请奖励只对未注册的新用户生效，已登录账号不能再次使用邀请码注册。</p>
+            <div v-if="inviteEnabled" class="logged-invite">
+              <span>{{ inviteTitle }}</span>
+              <p>你的邀请码 <b class="num">{{ inviteCode || '生成中…' }}</b></p>
+              <button type="button" class="pill ghost sm" @click="copyInvite">复制我的邀请链接</button>
+            </div>
+            <div class="logged-actions">
+              <RouterLink :to="auth.isAdmin ? '/admin' : '/me'" class="pill primary">{{ auth.isAdmin ? '进入管理后台' : '进入个人中心' }}</RouterLink>
+              <button type="button" class="pill ghost" @click="onLogout">退出登录</button>
+            </div>
+          </div>
+
+          <template v-else>
           <div class="tabs">
             <button :class="{ on: tab === 'login' }" @click="switchTab('login')">登录</button>
             <button :class="{ on: tab === 'register' }" @click="switchTab('register')">注册</button>
@@ -102,6 +117,10 @@
               <button type="button" class="pill ghost" @click="switchTab('login')">返回登录</button>
             </div>
             <template v-else>
+            <div v-if="inviteEnabled && regForm.inviteCode" class="invite-tip">
+              <span class="invite-tag">好友邀请</span>
+              <span>你正在通过邀请链接注册：成功后好友得 {{ inviterBonus }} 积分，你额外得 {{ inviteeBonus }} 积分。</span>
+            </div>
             <label class="field">
               <span class="label">昵称</span>
               <input
@@ -120,7 +139,7 @@
               <span class="label">手机号</span>
               <input v-model.trim="regForm.phone" type="tel" maxlength="11" placeholder="11 位手机号，用于账号找回" />
             </label>
-            <label class="field">
+            <label v-if="inviteEnabled" class="field">
               <span class="label">邀请码（选填）</span>
               <input v-model.trim="regForm.inviteCode" type="text" maxlength="20" placeholder="填写好友邀请码，注册后双方都得积分" />
             </label>
@@ -203,6 +222,7 @@
               {{ busy ? '提交中…' : '重置密码' }}
             </button>
           </form>
+          </template>
 
         </div>
 
@@ -253,6 +273,11 @@ const promo = computed(() => site.settings?.registerPromo);
 const promoActive = computed(
   () => !!promo.value?.active && registerOpen.value && !auth.isLoggedIn,
 );
+const inviteEnabled = computed(() => site.settings?.points?.inviteEnabled !== false);
+const inviterBonus = computed(() => site.settings?.points?.inviterBonus ?? 30);
+const inviteeBonus = computed(() => site.settings?.points?.inviteeBonus ?? 15);
+const inviteTitle = computed(() => site.settings?.points?.inviteTitle || '邀请好友，双方得积分');
+const inviteCode = computed(() => auth.user?.referralCode || '');
 
 const tabTitle = computed(() => ({ login: '欢迎回来', register: '创建你的账号', reset: '重置登录密码' }[tab.value]));
 const previewScope = computed(() =>
@@ -409,6 +434,24 @@ async function doReset() {
   }
 }
 
+async function copyInvite() {
+  if (!inviteCode.value) return ElMessage.warning('邀请码生成中，请稍后再试');
+  const link = `${window.location.origin}/login?invite=${encodeURIComponent(inviteCode.value)}`;
+  try {
+    await navigator.clipboard.writeText(link);
+    ElMessage.success('邀请链接已复制');
+  } catch {
+    ElMessage.info(link);
+  }
+}
+
+async function onLogout() {
+  await auth.logout();
+  ElMessage.success('已退出登录');
+  switchTab('login');
+  refreshCaptcha();
+}
+
 onMounted(async () => {
   if (route.query.tab === 'register') tab.value = 'register';
   const invite = route.query.invite;
@@ -419,6 +462,7 @@ onMounted(async () => {
   // 验证码不依赖站点配置，先加载；站点配置失败也不能把它卡在“加载中”
   refreshCaptcha();
   await site.fetch().catch(() => undefined);
+  if (!inviteEnabled.value) regForm.inviteCode = '';
 });
 </script>
 
@@ -786,6 +830,71 @@ onMounted(async () => {
   font-size: 12.5px;
   line-height: 1.8;
   color: var(--ink-3);
+}
+.logged-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px 20px;
+  border-radius: 14px;
+  background: #f5f9ff;
+  border: 1px solid #deebfb;
+}
+.logged-box > strong {
+  font-size: 16px;
+  color: var(--ink);
+}
+.logged-box > p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--ink-3);
+}
+.logged-invite {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fff8e6;
+  border: 1px solid #f3dfa8;
+}
+.logged-invite > span {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #7a5a00;
+}
+.logged-invite p {
+  margin: 6px 0 10px;
+  font-size: 12px;
+  color: #7a5a00;
+}
+.logged-invite b {
+  color: #9a6b00;
+  letter-spacing: 0.06em;
+}
+.logged-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.invite-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eef8f1;
+  border: 1px solid #c6e6d0;
+  color: #2c6b40;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+.invite-tag {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #b9dcc5;
+  font-size: 10.5px;
+  font-weight: 700;
 }
 .oauth {
   margin-top: 10px;

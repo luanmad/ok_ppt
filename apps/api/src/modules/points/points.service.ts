@@ -10,8 +10,11 @@ import { SettingsService } from '../settings/settings.service';
 export type PointsConfig = {
   enabled: boolean;
   registerBonus: number;
+  inviteEnabled: boolean;
   inviterBonus: number;
   inviteeBonus: number;
+  inviteTitle: string;
+  inviteDesc: string;
   checkInEnabled: boolean;
   checkInBonus: number;
   mbPerPoint: number;
@@ -39,8 +42,11 @@ export class PointsService {
     return {
       enabled: p.enabled !== false,
       registerBonus: toInt(p.registerBonus, 30, 0, 100000),
+      inviteEnabled: p.inviteEnabled !== false,
       inviterBonus: toInt(p.inviterBonus, 30, 0, 100000),
       inviteeBonus: toInt(p.inviteeBonus, 15, 0, 100000),
+      inviteTitle: String(p.inviteTitle || '邀请好友，双方得积分').slice(0, 40),
+      inviteDesc: String(p.inviteDesc || '好友通过你的邀请链接注册成功后，双方都能获得积分奖励').slice(0, 120),
       checkInEnabled: p.checkInEnabled !== false,
       checkInBonus: toInt(p.checkInBonus, 20, 0, 100000),
       mbPerPoint: toPointAmount(p.mbPerPoint, 1, 0.1, 1000),
@@ -140,11 +146,17 @@ export class PointsService {
       where: { id: inviteeId },
       data: { invitedBy: inviterId, invitedAt: new Date() },
     });
-    await this.addPoints(tx, inviterId, config.inviterBonus, 'INVITE_INVITER', '邀请好友注册奖励');
-    await this.addPoints(tx, inviteeId, config.inviteeBonus, 'INVITE_INVITEE', '受邀注册额外奖励', {
-      type: 'user',
-      id: String(inviterId),
-    });
+    // 关闭邀请奖励后仍保留邀请关系，方便后台统计，但不再发放积分
+    if (!config.inviteEnabled) return;
+    if (config.inviterBonus > 0) {
+      await this.addPoints(tx, inviterId, config.inviterBonus, 'INVITE_INVITER', '邀请好友注册奖励');
+    }
+    if (config.inviteeBonus > 0) {
+      await this.addPoints(tx, inviteeId, config.inviteeBonus, 'INVITE_INVITEE', '受邀注册额外奖励', {
+        type: 'user',
+        id: String(inviterId),
+      });
+    }
   }
 
   async assertCanDownload(user: AuthUser, material: { fileSize: number }) {

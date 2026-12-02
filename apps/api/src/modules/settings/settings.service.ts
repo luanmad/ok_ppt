@@ -67,8 +67,11 @@ export const DEFAULT_SETTINGS = {
   points: {
     enabled: true,
     registerBonus: 30,
+    inviteEnabled: true,
     inviterBonus: 30,
     inviteeBonus: 15,
+    inviteTitle: '邀请好友，双方得积分',
+    inviteDesc: '好友通过你的邀请链接注册成功后，双方都能获得积分奖励',
     checkInEnabled: true,
     checkInBonus: 20,
     mbPerPoint: 1,
@@ -178,6 +181,7 @@ export class SettingsService {
       linkUrl: cleanLink(ad.linkUrl),
       buttonText: cleanText(ad.buttonText, 12) || '了解详情',
     };
+    all.points = this.sanitizePoints(all.points);
 
     // 发件邮箱/授权码：DB 密文优先，其次环境变量；对外只暴露是否已配置，不返回密文
     const enc = stored[MAIL_CODE_KEY];
@@ -282,8 +286,11 @@ export class SettingsService {
       points: {
         enabled: all.points.enabled !== false,
         registerBonus: all.points.registerBonus,
+        inviteEnabled: all.points.inviteEnabled !== false,
         inviterBonus: all.points.inviterBonus,
         inviteeBonus: all.points.inviteeBonus,
+        inviteTitle: all.points.inviteTitle,
+        inviteDesc: all.points.inviteDesc,
         checkInEnabled: all.points.checkInEnabled !== false,
         checkInBonus: all.points.checkInBonus,
         mbPerPoint: all.points.mbPerPoint,
@@ -297,8 +304,11 @@ export class SettingsService {
     return {
       enabled: v.enabled !== false,
       registerBonus: toInt(v.registerBonus, 30, 0, 100000),
+      inviteEnabled: v.inviteEnabled !== false,
       inviterBonus: toInt(v.inviterBonus, 30, 0, 100000),
       inviteeBonus: toInt(v.inviteeBonus, 15, 0, 100000),
+      inviteTitle: cleanText(v.inviteTitle, 40) || DEFAULT_SETTINGS.points.inviteTitle,
+      inviteDesc: cleanText(v.inviteDesc, 120) || DEFAULT_SETTINGS.points.inviteDesc,
       checkInEnabled: v.checkInEnabled !== false,
       checkInBonus: toInt(v.checkInBonus, 20, 0, 100000),
       mbPerPoint: toPointAmount(v.mbPerPoint, 1, 0.1, 1000),
