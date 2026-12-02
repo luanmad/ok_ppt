@@ -183,10 +183,6 @@
             </button>
           </form>
 
-          <div class="safety">
-            <svg viewBox="0 0 24 24" width="15" height="15"><path d="M12 3.5l7 3v5.5c0 4-3 7-7 8.5-4-1.5-7-4.5-7-8.5V6.5l7-3z" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
-            密码经 bcrypt 加密存储；连续失败 5 次将锁定 15 分钟
-          </div>
         </div>
 
         <p class="back">
@@ -752,14 +748,6 @@ onMounted(async () => {
   gap: 7px;
   cursor: not-allowed;
   opacity: 0.7;
-}
-.safety {
-  margin-top: 22px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-  color: var(--ink-3);
 }
 .back {
   margin: 22px auto 0;
