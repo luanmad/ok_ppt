@@ -50,13 +50,13 @@ export class PointsService {
 
   /**
    * 文档按 MB 计费：每 mbPerPoint MB 消耗 1 积分；
-   * 费用向上取整到 0.1 积分，例如 0.1MB 消耗 0.1 积分。
+   * 费用向下取整到 0.1 积分，例如 35.64MB 消耗 35.6 积分。
    */
   costForSize(fileSize: number, config: PointsConfig) {
     if (!config.enabled) return 0;
     const mb = Math.max(0, Number(fileSize) || 0) / (1024 * 1024);
     const raw = mb / config.mbPerPoint;
-    const charged = Math.max(0, Math.ceil((raw - 1e-9) * 10) / 10);
+    const charged = Math.max(0, Math.floor((raw + 1e-9) * 10) / 10);
     return roundPoints(Math.max(config.minCost, charged));
   }
 

@@ -45,10 +45,10 @@
                 </svg>
               </div>
               <h3>{{ genError ? '预览生成失败' : generating ? '正在生成预览图' : '预览图正在生成' }}</h3>
-              <p v-if="detail.docVipOnly">该 Word 文档的预览图由导入流程生成，请联系站点管理员重新导入。</p>
+              <p v-if="isWord">该 Word 文档的预览图由导入流程生成，请联系站点管理员重新导入。</p>
               <p v-else-if="genError" class="gen-error">{{ genError }}</p>
               <p v-else>这份资料还没有导出预览图。系统会在后台自动转码，通常 20–60 秒完成；也可以手动触发一次。</p>
-              <div v-if="!detail.docVipOnly && (generating || genError)" class="gen-progress">
+              <div v-if="!isWord && (generating || genError)" class="gen-progress">
                 <div class="gen-track"><i :style="{ width: genProgress + '%' }"></i></div>
                 <div class="gen-meta">
                   <span>{{ genStageText }}</span>
@@ -58,7 +58,7 @@
                   <span>已渲染 {{ genDone }} / {{ genTotal }} 页</span>
                 </div>
               </div>
-              <button v-if="!detail.docVipOnly" class="pill primary gen-btn" :disabled="requesting || generating" @click="requestGen">
+              <button v-if="!isWord" class="pill primary gen-btn" :disabled="requesting || generating" @click="requestGen">
                 {{ generating ? '正在生成…' : genError ? '重新生成' : '立即生成预览' }}
               </button>
             </div>
@@ -82,8 +82,8 @@
                     <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.7" />
                   </svg>
                 </span>
-                <h3>{{ detail.docVipOnly ? '该 Word 文档仅 VIP 会员和超管可预览' : '登录后即可查看分页预览' }}</h3>
-                <p v-if="detail.docVipOnly">普通会员可查看资料信息，但不能预览或下载该 Word 文档；开通 VIP 后即可在线预览全文并下载原件。</p>
+                <h3>{{ auth.isLoggedIn ? '当前账号暂无预览权限' : '登录后即可查看分页预览' }}</h3>
+                <p v-if="auth.isLoggedIn">当前账号没有预览权限，请联系站点管理员确认会员状态。</p>
                 <p v-else>免费注册账号即可预览每一页内容，确认风格与结构后再决定是否下载。</p>
                 <RouterLink v-if="!auth.isLoggedIn" to="/login" class="pill primary">免费登录 / 注册</RouterLink>
                 <span v-else class="lock-tip">{{ site.settings?.vipContact || '请联系站点管理员开通 VIP' }}</span>
@@ -166,7 +166,7 @@
               {{ downloading ? '正在准备下载…' : downloadButtonText }}
             </button>
             <p v-if="detail.downloadMode === 'points'" class="hint">
-              当前积分 <b class="num">{{ detail.pointsBalance ?? auth.user?.points ?? 0 }}</b> · 按文件大小计费，费用向上取整到 0.1 积分
+              当前积分 <b class="num">{{ detail.pointsBalance ?? auth.user?.points ?? 0 }}</b> · 按文件大小计费，费用向下取整到 0.1 积分
             </p>
             <p v-else class="hint">VIP / 超级管理员下载不扣积分</p>
             <p class="hint">下载链接为一次性令牌，5 分钟内有效</p>
@@ -175,11 +175,10 @@
           <template v-else>
             <div class="vip-box" id="vip-contact">
               <div class="vip-line">
-                <span class="vip-badge">VIP</span>
-                <strong>{{ detail?.docVipOnly ? '该 Word 文档仅 VIP 会员 / 超管可下载' : 'VIP 会员可直接下载原件' }}</strong>
+                <span class="vip-badge">提示</span>
+                <strong>当前账号暂无可下载权限</strong>
               </div>
-              <p v-if="detail?.docVipOnly">普通会员不支持该 Word 文档的预览与下载，开通 VIP 后可查看全文并下载原件。</p>
-              <p v-else>一期 VIP 采用人工发放，请联系管理员开通后即可无限下载。</p>
+              <p>普通会员可预览并下载原件，下载按文件大小扣积分；VIP 与超管免积分下载。</p>
               <span class="contact">{{ site.settings?.vipContact || '请联系站点管理员开通 VIP' }}</span>
             </div>
           </template>
@@ -212,10 +211,10 @@
                 <em class="num">{{ doc.code }} · {{ formatSize(doc.fileSize) }} · {{ doc.pageCount }} 页</em>
               </span>
               <span class="related-state" :class="{ locked: !doc.canDownload }">
-                {{ doc.canDownload ? '可下载' : 'VIP 可下载' }}
+                {{ !doc.canDownload ? '登录可下载' : doc.downloadMode === 'points' ? `${doc.downloadCost} 积分` : '可下载' }}
               </span>
             </RouterLink>
-            <p class="related-tip">点击进入 Word 详情页，VIP 可在线预览并下载原件。</p>
+            <p class="related-tip">点击进入 Word 详情页；普通会员按积分下载，VIP 与超管免积分。</p>
           </div>
 
           <div v-else-if="detail && detail.ext !== '.doc' && detail.ext !== '.docx'" class="related empty">
@@ -250,7 +249,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, formatDate, formatSize } from '@/api';
@@ -267,6 +266,7 @@ const detail = ref<any>(null);
 const pages = ref<any[]>([]);
 const current = ref(0);
 const loading = ref(true);
+const isWord = computed(() => detail.value?.ext === '.doc' || detail.value?.ext === '.docx');
 const downloading = ref(false);
 const requesting = ref(false);
 const generating = ref(false);
@@ -297,9 +297,6 @@ const permState = computed(() => {
   if (!auth.isLoggedIn) {
     return { icon: 'lock', tone: 'gray', title: '当前身份：游客', desc: '登录后可查看分页预览图' };
   }
-  if (detail.value?.docVipOnly && !auth.isVip) {
-    return { icon: 'lock', tone: 'gray', title: '当前身份：普通会员', desc: '该 Word 文档仅 VIP 会员和超管可预览、下载' };
-  }
   if (auth.isVip) {
     return { icon: 'vip', tone: 'gold', title: '当前身份：VIP 会员', desc: `可预览${previewScope.value}，下载原件不扣积分` };
   }
@@ -307,25 +304,29 @@ const permState = computed(() => {
 });
 
 const downloadButtonText = computed(() => {
-  if (!detail.value) return '下载 PPT 原件';
+  const label = detail.value?.ext === '.doc' || detail.value?.ext === '.docx' ? 'Word' : 'PPT';
+  if (!detail.value) return `下载 ${label} 原件`;
   if (detail.value.downloadMode === 'points') {
-    return detail.value.downloadCost > 0 ? `下载原件（消耗 ${detail.value.downloadCost} 积分）` : '下载 PPT 原件';
+    return detail.value.downloadCost > 0 ? `下载 ${label} 原件（消耗 ${detail.value.downloadCost} 积分）` : `下载 ${label} 原件`;
   }
-  return '下载 PPT 原件';
+  return `下载 ${label} 原件`;
 });
 
 async function load() {
+  const code = String(route.params.code);
   loading.value = true;
   try {
-    const data = await api.material(String(route.params.code));
+    const data = await api.material(code);
+    if (String(route.params.code) !== code) return;
     detail.value = data;
     pages.value = data.pages || [];
     current.value = 0;
   } catch (e: any) {
+    if (String(route.params.code) !== code) return;
     ElMessage.error(errorMessage(e, '资料不存在或已下架'));
     router.push('/');
   } finally {
-    loading.value = false;
+    if (String(route.params.code) === code) loading.value = false;
   }
 }
 
@@ -451,6 +452,20 @@ async function toggleFav() {
     ElMessage.error(errorMessage(e));
   }
 }
+
+watch(
+  () => route.params.code,
+  async (code, prev) => {
+    if (!code || code === prev) return;
+    stopPoll();
+    generating.value = false;
+    genError.value = '';
+    detail.value = null;
+    pages.value = [];
+    current.value = 0;
+    await load();
+  },
+);
 
 onMounted(async () => {
   await site.fetch();

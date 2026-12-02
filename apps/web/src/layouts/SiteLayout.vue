@@ -7,7 +7,11 @@
         </RouterLink>
 
         <nav class="nav">
-          <RouterLink to="/" class="nav-link" :class="{ on: route.path === '/' }">资源大厅</RouterLink>
+          <RouterLink
+            to="/"
+            class="nav-link"
+            :class="{ on: route.path === '/' && !route.query.cat && !route.query.major }"
+          >资源大厅</RouterLink>
           <RouterLink
             v-for="c in navCats"
             :key="c.id"

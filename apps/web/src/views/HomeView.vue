@@ -136,8 +136,13 @@
         >
           {{ c.name }}
         </button>
-        <button v-if="childCats.length > visibleCount" class="chip small more" @click="showAllChildren = true">
-          展开全部 {{ childCats.length }} 个专业
+        <button
+          v-if="childCats.length > visibleCount"
+          class="chip small more"
+          :aria-expanded="showAllChildren"
+          @click="showAllChildren = !showAllChildren"
+        >
+          {{ showAllChildren ? '收起专业列表' : `展开全部 ${childCats.length} 个专业` }}
         </button>
       </div>
 
@@ -326,6 +331,26 @@ watch(
   () => site.info,
   () => {
     if (!site.settings?.notice) return;
+  },
+);
+
+function applyRouteQuery() {
+  const qCat = route.query.cat ? Number(route.query.cat) : null;
+  const qMajor = route.query.major ? Number(route.query.major) : null;
+  const q = route.query.q ? String(route.query.q) : '';
+  if (qCat === catId.value && qMajor === majorId.value && q === keyword.value) return;
+  catId.value = qCat !== null && Number.isFinite(qCat) ? qCat : null;
+  majorId.value = qMajor !== null && Number.isFinite(qMajor) ? qMajor : null;
+  keyword.value = q;
+  page.value = 1;
+  showAllChildren.value = false;
+  load();
+}
+
+watch(
+  () => route.fullPath,
+  () => {
+    if (route.path === '/') applyRouteQuery();
   },
 );
 

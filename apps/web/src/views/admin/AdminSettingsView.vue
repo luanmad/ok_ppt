@@ -172,7 +172,7 @@
           <div class="quota-item">
             <strong>每多少 MB 消耗 1 积分</strong>
             <el-input-number v-model="points.mbPerPoint" :min="0.1" :max="1000" :step="0.1" :precision="1" />
-            <span>支持 1 位小数；默认 1，即 1MB=1 积分，费用按 0.1 积分向上取整</span>
+            <span>支持 1 位小数；默认 1，即 1MB=1 积分，费用按 0.1 积分向下取整</span>
           </div>
           <div class="quota-item">
             <strong>单次下载最低积分</strong>

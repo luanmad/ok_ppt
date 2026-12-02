@@ -131,9 +131,7 @@ export class MaterialsService {
   }
 
   private mapItem(m: any, user?: AuthUser) {
-    const isWord = m.ext === '.doc' || m.ext === '.docx';
-    const roleAllowsWord = !isWord || !!user?.isVip;
-    const canPreview = !!user?.permissions?.includes(P.MATERIAL_PREVIEW) && roleAllowsWord;
+    const canPreview = !!user?.permissions?.includes(P.MATERIAL_PREVIEW);
     const hasPreview = Array.isArray(m.pages) ? m.pages.length > 0 : m.pageCount > 0;
     return {
       code: m.code,
@@ -148,7 +146,7 @@ export class MaterialsService {
       previewCount: m.previewCount,
       hasPreview,
       canPreview,
-      docVipOnly: isWord,
+      docVipOnly: false,
       coverUrl: canPreview && hasPreview ? `/api/materials/${m.code}/pages/1` : null,
     };
   }
@@ -169,10 +167,8 @@ export class MaterialsService {
     });
     if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
 
-    const isWord = m.ext === '.doc' || m.ext === '.docx';
-    const roleAllowsWord = !isWord || !!user?.isVip;
-    const canPreview = !!user?.permissions?.includes(P.MATERIAL_PREVIEW) && roleAllowsWord;
-    const canDownload = !!user?.permissions?.includes(P.MATERIAL_DOWNLOAD) && roleAllowsWord;
+    const canPreview = !!user?.permissions?.includes(P.MATERIAL_PREVIEW);
+    const canDownload = !!user?.permissions?.includes(P.MATERIAL_DOWNLOAD);
     const isVip = !!user?.isVip;
     const previewLimit = Number((await this.settings.getAll()).previewLimit) || 0;
     const hasPreview = m.pages.length > 0;
@@ -186,9 +182,10 @@ export class MaterialsService {
       : false;
 
     let downloadCost = 0;
-    if (canDownload && !isVip) {
-      const cfg = await this.points.getConfig();
-      downloadCost = this.points.costForSize(m.fileSize, cfg);
+    let pointsCfg: any = null;
+    if ((canDownload && !isVip) || m.relatedBy.length) pointsCfg = await this.points.getConfig();
+    if (canDownload && !isVip && pointsCfg) {
+      downloadCost = this.points.costForSize(m.fileSize, pointsCfg);
     }
 
     if (user && canPreview) {
@@ -221,7 +218,7 @@ export class MaterialsService {
       lockedPreviewPages: hasPreview && previewLimit > 0 ? Math.max(0, m.pages.length - previewLimit) : 0,
       isFavorite,
       locked: !canPreview,
-      docVipOnly: isWord,
+      docVipOnly: false,
       pages: visiblePages.map((p) => ({
         pageNo: p.pageNo,
         url: `/api/materials/${m.code}/pages/${p.pageNo}`,
@@ -230,7 +227,9 @@ export class MaterialsService {
       })),
       relatedDocs: m.relatedBy.map((d) => ({
         ...d,
-        canDownload: isVip,
+        canDownload,
+        downloadMode: isVip ? 'vip' : canDownload ? 'points' : 'locked',
+        downloadCost: canDownload && !isVip ? this.points.costForSize(d.fileSize, pointsCfg) : 0,
         url: `/material/${d.code}`,
       })),
       relatedPpt: m.related
@@ -249,9 +248,6 @@ export class MaterialsService {
       include: { pages: { where: { pageNo: Number(pageNo) } } },
     });
     if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
-    if ((m.ext === '.doc' || m.ext === '.docx') && !user?.isVip) {
-      throw new ForbiddenException('该 Word 文档仅 VIP 会员和超级管理员可预览');
-    }
     const previewLimit = Number((await this.settings.getAll()).previewLimit) || 0;
     if (previewLimit > 0 && Number(pageNo) > previewLimit) {
       throw new ForbiddenException(`本站预览图仅展示前 ${previewLimit} 页`);
@@ -272,9 +268,6 @@ export class MaterialsService {
 
     const m = await this.prisma.material.findUnique({ where: { code } });
     if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
-    if ((m.ext === '.doc' || m.ext === '.docx') && !user.isVip) {
-      throw new ForbiddenException('该 Word 文档仅 VIP 会员和超级管理员可下载');
-    }
     if (!this.storage.exists(this.storage.resolveMaterialPath(m.fileKey))) {
       throw new NotFoundException('原始文件缺失，请联系管理员');
     }
@@ -335,9 +328,6 @@ export class MaterialsService {
 
     const ctx = buildUserContext(user);
     if (!ctx.permissions.includes(P.MATERIAL_DOWNLOAD)) throw new ForbiddenException('VIP 已过期或未开通，无法下载');
-    if ((material.ext === '.doc' || material.ext === '.docx') && !ctx.isVip) {
-      throw new ForbiddenException('该 Word 文档仅 VIP 会员和超级管理员可下载');
-    }
 
     const [prepared, pointsConfig] = await Promise.all([this.quota.prepare(ctx), this.points.getConfig()]);
     let charged = 0;

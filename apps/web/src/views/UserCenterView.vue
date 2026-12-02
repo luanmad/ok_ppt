@@ -40,7 +40,7 @@
       <div class="acc-item">
         <span class="acc-label">积分余额</span>
         <strong class="num">{{ points.points }}</strong>
-        <small>{{ auth.isAdmin ? '超级管理员下载不扣积分' : auth.isVip ? 'VIP 下载不扣积分' : '按文件大小计费，费用向上取整到 0.1 积分' }}</small>
+        <small>{{ auth.isAdmin ? '超级管理员下载不扣积分' : auth.isVip ? 'VIP 下载不扣积分' : '按文件大小计费，费用向下取整到 0.1 积分' }}</small>
       </div>
       <div class="acc-item">
         <span class="acc-label">每日签到</span>
