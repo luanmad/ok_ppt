@@ -27,6 +27,7 @@ import { AdminMaterialsService } from './admin-materials.service';
 import { AuditService } from './audit.service';
 
 const LOGO_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg']);
+const ASSET_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
 const logoStorage = () => {
   const multer = require('multer');
@@ -119,6 +120,30 @@ export class AdminMetaController {
       });
     }
     return result;
+  }
+
+  /** 上传 VIP 二维码 / 广告图：kind=vipQr|adImage，直接写回站点设置 */
+  @Post('settings/asset')
+  @HttpCode(200)
+  @RequirePermissions(P.ADMIN_SETTINGS)
+  @UseInterceptors(FileInterceptor('file', { storage: logoStorage(), limits: { fileSize: 8 * 1024 * 1024 } }))
+  async uploadAsset(@UploadedFile() file: any, @Body() body: { kind?: string }, @Req() req: Request) {
+    if (!file) throw new BadRequestException('请选择图片');
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ASSET_EXT.has(ext)) throw new BadRequestException('仅支持 PNG / JPG / WebP');
+    if (file.size > 8 * 1024 * 1024) throw new BadRequestException('图片不能超过 8MB');
+    const kind = body?.kind === 'adImage' ? 'adImage' : 'vipQr';
+    const adminId = (req as any).user.id;
+    const saved = await this.storage.persistBrandAsset(file.path, kind === 'vipQr' ? 'vip-qr' : 'ad', ext);
+    const settings = await this.settings.saveAsset(kind, saved.url, adminId);
+    await this.audit.log({
+      adminId,
+      action: 'settings:asset:upload',
+      target: `asset#${kind}`,
+      detail: { url: saved.url, size: file.size },
+      ip: getIp(req),
+    });
+    return { url: saved.url, kind, settings };
   }
 
   @Put('settings')

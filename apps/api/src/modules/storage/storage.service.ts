@@ -139,6 +139,22 @@ export class StorageService implements OnModuleInit {
     return { name, url: `/api/site/brand/${encodeURIComponent(name)}` };
   }
 
+  /** 站点品牌物料：VIP 二维码、首页广告图等，公开可访问 */
+  async persistBrandAsset(tmpPath: string, prefix: 'vip-qr' | 'ad', ext: string) {
+    const dir = this.brandDir;
+    await fsp.mkdir(dir, { recursive: true });
+    const safeExt = ['.png', '.jpg', '.jpeg', '.webp'].includes(ext.toLowerCase()) ? ext.toLowerCase() : '.png';
+    const name = `${prefix}-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 8)}${safeExt}`;
+    const target = path.join(dir, name);
+    try {
+      await fsp.rename(tmpPath, target);
+    } catch {
+      await fsp.copyFile(tmpPath, target);
+      await fsp.unlink(tmpPath).catch(() => undefined);
+    }
+    return { name, url: `/api/site/brand/${encodeURIComponent(name)}` };
+  }
+
   readBrand(name: string) {
     const clean = path.basename(String(name || ''));
     if (!/^[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp|svg)$/i.test(clean)) throw new NotFoundException('Logo 不存在');

@@ -16,7 +16,7 @@ model User {
   email        String    @unique
   phone        String?   @unique
   passwordHash String    @map("password_hash")
-  nickname     String?
+  nickname     String?         @unique
   status       String    @default("active") // active | disabled
   vipExpireAt  DateTime? @map("vip_expire_at")
   downloadDisabled     Boolean   @default(false) @map("download_disabled")

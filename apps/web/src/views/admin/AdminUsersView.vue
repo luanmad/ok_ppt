@@ -138,7 +138,7 @@
         </el-form-item>
         <div class="two">
           <el-form-item label="昵称">
-            <el-input v-model="editing.nickname" placeholder="展示名称" />
+            <el-input v-model="editing.nickname" maxlength="20" placeholder="展示名称，不能与现有用户重复" />
           </el-form-item>
           <el-form-item label="手机号">
             <el-input v-model="editing.phone" placeholder="11 位手机号" />

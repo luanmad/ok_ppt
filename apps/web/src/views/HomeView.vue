@@ -89,12 +89,48 @@
       </div>
     </section>
 
-    <div v-if="site.settings?.notice" class="container">
-      <div class="notice">
-        <span class="tag">公告</span>
-        <span class="notice-text">{{ site.settings.notice }}</span>
-      </div>
-    </div>
+    <section v-if="promoActive" class="container promo-wrap">
+      <RouterLink :to="{ path: '/login', query: { tab: 'register' } }" class="promo">
+        <span class="promo-icon">
+          <svg viewBox="0 0 24 24" width="22" height="22">
+            <path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <div class="promo-copy">
+          <strong>{{ promo?.title || '新用户注册福利' }}</strong>
+          <p>推广期间，前 {{ promo?.limit }} 名注册的普通会员额外送 {{ promo?.bonus }} 积分；名额用完即止。</p>
+          <span v-if="promo?.desc" class="promo-desc">{{ promo.desc }}</span>
+        </div>
+        <div class="promo-side">
+          <span class="promo-left">剩余 <b class="num">{{ promo?.remaining ?? 0 }}</b> 名</span>
+          <span class="promo-cta">立即注册 →</span>
+        </div>
+      </RouterLink>
+    </section>
+
+    <section v-if="adVisible" class="container ad-wrap">
+      <a
+        class="ad-banner"
+        :class="{ linkable: !!ad?.linkUrl }"
+        :href="ad?.linkUrl || undefined"
+        :target="adTarget"
+        :rel="adTarget ? 'noopener noreferrer' : undefined"
+      >
+        <div class="ad-copy">
+          <span class="ad-label">{{ ad?.label || '推广' }}</span>
+          <strong class="ad-title">{{ ad?.title }}</strong>
+          <p v-if="ad?.subtitle" class="ad-sub">{{ ad.subtitle }}</p>
+          <span v-if="ad?.linkUrl" class="ad-cta">{{ ad?.buttonText || '了解详情' }} →</span>
+        </div>
+        <div v-if="ad?.imageUrl" class="ad-image">
+          <img :src="ad.imageUrl" :alt="ad.title || ad.label || '推广'" loading="lazy" />
+        </div>
+        <div v-else class="ad-mark" aria-hidden="true">
+          <span>AD</span>
+          <i></i><i></i><i></i>
+        </div>
+      </a>
+    </section>
 
     <section class="container filters">
       <div class="filter-head">
@@ -213,6 +249,19 @@ const route = useRoute();
 const router = useRouter();
 const site = useSiteStore();
 const auth = useAuthStore();
+
+const promo = computed(() => site.settings?.registerPromo);
+const promoActive = computed(
+  () =>
+    !!promo.value?.active &&
+    site.settings?.features?.register !== false &&
+    !auth.isLoggedIn,
+);
+const ad = computed(() => site.settings?.ad);
+const adVisible = computed(
+  () => !!ad.value?.enabled && !!(ad.value?.title || ad.value?.subtitle || ad.value?.imageUrl),
+);
+const adTarget = computed(() => (ad.value?.linkUrl && !ad.value.linkUrl.startsWith('/') ? '_blank' : undefined));
 
 const items = ref<MaterialItem[]>([]);
 const total = ref(0);
@@ -345,13 +394,6 @@ function go(p: number) {
   load();
   window.scrollTo({ top: 560, behavior: 'smooth' });
 }
-
-watch(
-  () => site.info,
-  () => {
-    if (!site.settings?.notice) return;
-  },
-);
 
 function applyRouteQuery() {
   const qCat = route.query.cat ? Number(route.query.cat) : null;
@@ -708,19 +750,203 @@ h1 {
   background: radial-gradient(circle, rgba(150, 200, 255, 0.45), transparent 68%);
   filter: blur(10px);
 }
-.notice {
-  margin-top: 22px;
+.promo-wrap {
+  margin-top: 24px;
+}
+.promo {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
-  gap: 12px;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 12px 18px;
+  gap: 16px;
+  padding: 18px 24px;
+  border-radius: 16px;
+  background: linear-gradient(115deg, #082b63 0%, #124a9c 58%, #2a6fca 100%);
+  color: #fff;
+  text-decoration: none;
+  box-shadow: 0 22px 44px -30px rgba(1, 44, 112, 0.75);
 }
-.notice-text {
+.promo::after {
+  content: '';
+  position: absolute;
+  right: -40px;
+  top: -80px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.2), transparent 65%);
+  pointer-events: none;
+}
+.promo:hover .promo-cta {
+  background: #fff;
+  color: var(--brand-deep);
+}
+.promo-icon {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #ffe7a3;
+}
+.promo-copy {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+}
+.promo-copy strong {
+  font-size: 15.5px;
+  letter-spacing: 0.01em;
+}
+.promo-copy p {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: rgba(235, 244, 255, 0.82);
+}
+.promo-desc {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: rgba(210, 228, 250, 0.6);
+}
+.promo-side {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.promo-left {
+  font-size: 12px;
+  color: rgba(225, 239, 255, 0.8);
+  white-space: nowrap;
+}
+.promo-left b {
+  font-size: 18px;
+  color: #ffe08a;
+  margin: 0 2px;
+}
+.promo-cta {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0b3169;
+  background: #ffdf8a;
+  transition: background 0.18s ease, color 0.18s ease;
+  white-space: nowrap;
+}
+.ad-wrap {
+  margin-top: 18px;
+}
+.ad-banner {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  min-height: 148px;
+  border-radius: 18px;
+  border: 1px solid #e3eaf5;
+  background: linear-gradient(160deg, #ffffff, #f3f7fd 62%, #edf4fd);
+  text-decoration: none;
+  color: var(--ink);
+  box-shadow: 0 18px 40px -34px rgba(3, 35, 88, 0.6);
+}
+.ad-banner.linkable {
+  cursor: pointer;
+}
+.ad-banner.linkable:hover {
+  border-color: #c8dcf8;
+}
+.ad-copy {
+  padding: 24px 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.ad-label {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: var(--brand-soft, #e9f1fe);
+  color: var(--brand);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.ad-title {
+  font-size: clamp(19px, 1.7vw, 24px);
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.ad-sub {
+  margin: 0;
   font-size: 13px;
-  color: var(--ink-2);
+  line-height: 1.7;
+  color: var(--ink-3);
+  max-width: 640px;
+}
+.ad-cta {
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--brand);
+}
+.ad-image {
+  min-height: 148px;
+  overflow: hidden;
+}
+.ad-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ad-mark {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 24px 28px;
+  background: linear-gradient(135deg, #dceafa 0%, #b9d3f3 52%, #89b4e8 100%);
+}
+.ad-mark span {
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.9);
+  line-height: 1;
+}
+.ad-mark i {
+  width: 9px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.6);
+}
+.ad-mark i:nth-child(2) {
+  height: 26px;
+}
+.ad-mark i:nth-child(3) {
+  height: 42px;
+}
+.ad-mark i:nth-child(4) {
+  height: 60px;
 }
 .filters {
   margin-top: 44px;
@@ -934,6 +1160,9 @@ h1 {
   .grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .ad-banner {
+    grid-template-columns: minmax(0, 1fr) 240px;
+  }
 }
 @media (max-width: 720px) {
   .grid {
@@ -949,6 +1178,28 @@ h1 {
   }
   .stat strong {
     font-size: 21px;
+  }
+  .promo {
+    flex-wrap: wrap;
+    padding: 16px 18px;
+  }
+  .promo-copy {
+    flex-basis: calc(100% - 60px);
+  }
+  .promo-side {
+    width: 100%;
+    justify-content: space-between;
+    padding-left: 60px;
+  }
+  .ad-banner {
+    grid-template-columns: 1fr;
+  }
+  .ad-image,
+  .ad-mark {
+    min-height: 132px;
+  }
+  .ad-copy {
+    padding: 20px;
   }
 }
 </style>

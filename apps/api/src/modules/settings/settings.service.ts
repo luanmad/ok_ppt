@@ -22,7 +22,31 @@ export const DEFAULT_SETTINGS = {
   heroTitle: '把你的职业规划，做成一份拿得出手的作品',
   heroDesc: '2,195 份专业职业规划 PPT 范本（含 103 套通用模板），覆盖计算机、临床医学、学前教育等 360+ 专业方向，在线逐页预览、按需下载。',
   notice: '',
+  /** 顶部公告点击后的跳转地址；支持站内路径与 http(s) 链接 */
+  noticeLink: '',
   vipContact: 'VIP 开通由管理员人工审核发放，请联系站点管理员',
+  /** VIP 联系方式二维码图片地址（后台上传） */
+  vipQrUrl: '',
+  /** 推广期注册奖励：前 limit 名新注册用户额外获得 bonus 积分 */
+  registerPromo: {
+    enabled: false,
+    limit: 100,
+    bonus: 50,
+    title: '新用户注册福利',
+    desc: '推广期间，前 100 名注册的普通会员额外赠送 50 积分',
+    /** 开启活动的时间；关闭后再次开启会重新计时 */
+    startedAt: '',
+  },
+  /** 首页广告栏：开关 + 文案 + 图片 + 跳转 */
+  ad: {
+    enabled: false,
+    label: '推广',
+    title: '',
+    subtitle: '',
+    imageUrl: '',
+    linkUrl: '',
+    buttonText: '了解详情',
+  },
   icp: '',
   seoKeywords: '职业生涯规划,职业规划PPT,大学生职业规划大赛,职业规划书模板',
   features: {
@@ -67,6 +91,28 @@ export type SiteSettings = typeof DEFAULT_SETTINGS;
 /** 可选主题键，后台只允许写入这些值 */
 export const THEMES = ['navy', 'apple', 'red', 'ink', 'gold', 'teal'];
 
+function cleanText(v: any, max: number) {
+  return String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+/** 只接受站内路径或 http(s) 链接，挡掉 javascript: / data: 等协议 */
+function cleanLink(v: any, max = 500) {
+  const s = String(v ?? '').trim().slice(0, max);
+  if (!s) return '';
+  if (s.startsWith('/') && !s.startsWith('//')) return s;
+  if (/^https?:\/\/[^\s]+$/i.test(s)) return s;
+  return '';
+}
+
+/** 图片地址仅接受站内品牌资源或 http(s) 链接 */
+function cleanImageUrl(v: any, max = 500) {
+  const s = String(v ?? '').trim().slice(0, max);
+  if (!s) return '';
+  if (s.startsWith('/api/site/brand/')) return s;
+  if (/^https?:\/\/[^\s]+$/i.test(s)) return s;
+  return '';
+}
+
 function toInt(v: any, fallback: number, min: number, max: number) {
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
@@ -110,6 +156,28 @@ export class SettingsService {
     const stored = await this.stored();
     const all = this.merge(stored);
     all.previewLimit = toInt(all.previewLimit, 0, 0, 500);
+    all.noticeLink = cleanLink(all.noticeLink);
+    all.vipQrUrl = cleanImageUrl(all.vipQrUrl);
+    const promo = all.registerPromo || {};
+    const started = String(promo.startedAt || '');
+    all.registerPromo = {
+      enabled: promo.enabled === true,
+      limit: toInt(promo.limit, 100, 1, 100000),
+      bonus: toInt(promo.bonus, 50, 0, 100000),
+      title: cleanText(promo.title, 40) || DEFAULT_SETTINGS.registerPromo.title,
+      desc: cleanText(promo.desc, 120) || DEFAULT_SETTINGS.registerPromo.desc,
+      startedAt: started && !Number.isNaN(new Date(started).getTime()) ? started : '',
+    };
+    const ad = all.ad || {};
+    all.ad = {
+      enabled: ad.enabled === true,
+      label: cleanText(ad.label, 8) || '推广',
+      title: cleanText(ad.title, 40),
+      subtitle: cleanText(ad.subtitle, 120),
+      imageUrl: cleanImageUrl(ad.imageUrl),
+      linkUrl: cleanLink(ad.linkUrl),
+      buttonText: cleanText(ad.buttonText, 12) || '了解详情',
+    };
 
     // 发件邮箱/授权码：DB 密文优先，其次环境变量；对外只暴露是否已配置，不返回密文
     const enc = stored[MAIL_CODE_KEY];
@@ -171,6 +239,15 @@ export class SettingsService {
 
   async getPublic() {
     const all = await this.getAll();
+    const promo = all.registerPromo;
+    let claimed = 0;
+    let remaining = promo.limit;
+    let active = false;
+    if (promo.enabled && promo.startedAt) {
+      claimed = await this.prisma.user.count({ where: { createdAt: { gte: new Date(promo.startedAt) } } });
+      remaining = Math.max(0, promo.limit - claimed);
+      active = remaining > 0;
+    }
     return {
       siteName: all.siteName,
       siteSubtitle: all.siteSubtitle,
@@ -184,10 +261,23 @@ export class SettingsService {
       heroTitle: all.heroTitle,
       heroDesc: all.heroDesc,
       notice: all.notice,
+      noticeLink: all.noticeLink,
       vipContact: all.vipContact,
+      vipQrUrl: all.vipQrUrl,
       icp: all.icp,
       seoKeywords: all.seoKeywords,
       features: all.features,
+      registerPromo: {
+        enabled: promo.enabled,
+        active,
+        limit: promo.limit,
+        bonus: promo.bonus,
+        title: promo.title,
+        desc: promo.desc,
+        claimed,
+        remaining,
+      },
+      ad: all.ad,
       downloadQuota: all.downloadQuota,
       points: {
         enabled: all.points.enabled !== false,
@@ -230,6 +320,43 @@ export class SettingsService {
     };
   }
 
+  private sanitizeRegisterPromo(value: any, current: any) {
+    const v = value || {};
+    const cur = current || {};
+    const enabled = v.enabled === true;
+    const wasEnabled = cur.enabled === true;
+    const curStart = String(cur.startedAt || '');
+    const curStartValid = curStart && !Number.isNaN(new Date(curStart).getTime());
+    const startedAt = enabled
+      ? wasEnabled && curStartValid
+        ? curStart
+        : new Date().toISOString()
+      : curStartValid
+        ? curStart
+        : '';
+    return {
+      enabled,
+      limit: toInt(v.limit, 100, 1, 100000),
+      bonus: toInt(v.bonus, 50, 0, 100000),
+      title: cleanText(v.title, 40) || DEFAULT_SETTINGS.registerPromo.title,
+      desc: cleanText(v.desc, 120) || DEFAULT_SETTINGS.registerPromo.desc,
+      startedAt,
+    };
+  }
+
+  private sanitizeAd(value: any) {
+    const v = value || {};
+    return {
+      enabled: v.enabled === true,
+      label: cleanText(v.label, 8) || '推广',
+      title: cleanText(v.title, 40),
+      subtitle: cleanText(v.subtitle, 120),
+      imageUrl: cleanImageUrl(v.imageUrl),
+      linkUrl: cleanLink(v.linkUrl),
+      buttonText: cleanText(v.buttonText, 12) || '了解详情',
+    };
+  }
+
   async update(patch: Record<string, any>, adminId: number) {
     const changes = patch || {};
     for (const [key, value] of Object.entries(changes)) {
@@ -244,6 +371,27 @@ export class SettingsService {
 
       if (key === 'showUploadTime') {
         await this.save('showUploadTime', value !== false && value !== 'false', adminId);
+        continue;
+      }
+
+      if (key === 'noticeLink') {
+        await this.save('noticeLink', cleanLink(value), adminId);
+        continue;
+      }
+
+      if (key === 'vipQrUrl') {
+        await this.save('vipQrUrl', cleanImageUrl(value), adminId);
+        continue;
+      }
+
+      if (key === 'registerPromo') {
+        const all = await this.getAll();
+        await this.save('registerPromo', this.sanitizeRegisterPromo(value, all.registerPromo), adminId);
+        continue;
+      }
+
+      if (key === 'ad') {
+        await this.save('ad', this.sanitizeAd(value), adminId);
         continue;
       }
 
@@ -295,6 +443,15 @@ export class SettingsService {
       logoDarkUrl: payload.variant === 'dark' ? payload.url : all.logoDarkUrl,
     };
     return this.update(patch, adminId);
+  }
+
+  /** 上传 VIP 二维码 / 广告图后，把地址写回对应配置 */
+  async saveAsset(kind: 'vipQr' | 'adImage', url: string, adminId: number) {
+    if (kind === 'vipQr') {
+      return this.update({ vipQrUrl: url }, adminId);
+    }
+    const all = await this.getAll();
+    return this.update({ ad: { ...all.ad, imageUrl: url } }, adminId);
   }
 
   /** 恢复上一版本（从历史栈弹出最近一条），可连续点击逐步回退 */

@@ -96,6 +96,22 @@
 
           <!-- 注册 -->
           <form v-else-if="tab === 'register'" class="form" @submit.prevent="doRegister">
+            <div v-if="!registerOpen" class="closed-box">
+              <strong>当前暂未开放注册</strong>
+              <p>站点正在调整或推广活动尚未开始，请留意顶部公告，稍后再来。</p>
+              <button type="button" class="pill ghost" @click="switchTab('login')">返回登录</button>
+            </div>
+            <template v-else>
+            <label class="field">
+              <span class="label">昵称</span>
+              <input
+                v-model.trim="regForm.nickname"
+                type="text"
+                maxlength="20"
+                placeholder="2-20 位，中文 / 字母 / 数字 / 下划线"
+                autocomplete="nickname"
+              />
+            </label>
             <label class="field">
               <span class="label">邮箱</span>
               <input v-model.trim="regForm.email" type="email" placeholder="用于接收验证码与登录" autocomplete="email" />
@@ -147,6 +163,11 @@
             <p class="after-tip">
               注册后为普通会员，赠送 {{ site.settings?.points?.registerBonus ?? 30 }} 积分，可按积分下载原件；每日签到还可继续攒积分。
             </p>
+            <div v-if="promoActive" class="promo-tip">
+              <span class="promo-dot"></span>
+              <span>{{ promo?.title || '新用户注册福利' }}：前 {{ promo?.limit }} 名注册额外送 {{ promo?.bonus }} 积分，当前剩余 {{ promo?.remaining }} 名。</span>
+            </div>
+            </template>
           </form>
 
           <!-- 找回密码 -->
@@ -224,8 +245,14 @@ const captcha = reactive<{ id: string; svgDataUrl: string; code?: string; error?
 });
 
 const loginForm = reactive({ account: '', password: '', captchaCode: '' });
-const regForm = reactive({ email: '', phone: '', password: '', code: '', captchaCode: '', inviteCode: '' });
+const regForm = reactive({ nickname: '', email: '', phone: '', password: '', code: '', captchaCode: '', inviteCode: '' });
 const resetForm = reactive({ email: '', password: '', code: '', captchaCode: '' });
+
+const registerOpen = computed(() => site.settings?.features?.register !== false);
+const promo = computed(() => site.settings?.registerPromo);
+const promoActive = computed(
+  () => !!promo.value?.active && registerOpen.value && !auth.isLoggedIn,
+);
 
 const tabTitle = computed(() => ({ login: '欢迎回来', register: '创建你的账号', reset: '重置登录密码' }[tab.value]));
 const previewScope = computed(() =>
@@ -287,6 +314,7 @@ function requireCaptcha(code: string) {
 }
 
 async function sendCode(scene: 'register' | 'reset') {
+  if (scene === 'register' && !registerOpen.value) return ElMessage.warning('当前暂未开放注册');
   const email = scene === 'register' ? regForm.email : resetForm.email;
   const code = scene === 'register' ? regForm.captchaCode : resetForm.captchaCode;
   if (!email) return ElMessage.warning('请先填写邮箱');
@@ -333,6 +361,11 @@ async function doLogin() {
 }
 
 async function doRegister() {
+  if (!registerOpen.value) return ElMessage.warning('当前暂未开放注册');
+  if (!regForm.nickname) return ElMessage.warning('请填写昵称');
+  if (!/^[\u4e00-\u9fa5A-Za-z0-9_-]{2,20}$/.test(regForm.nickname)) {
+    return ElMessage.warning('昵称需为 2-20 位中文、字母、数字、下划线或短横线');
+  }
   if (!regForm.email || !regForm.phone || !regForm.password || !regForm.code) return ElMessage.warning('请完整填写注册信息');
   if (!/^1[3-9]\d{9}$/.test(regForm.phone)) return ElMessage.warning('手机号格式不正确');
   if (!requireCaptcha(regForm.captchaCode)) return;
@@ -340,6 +373,7 @@ async function doRegister() {
   busy.value = true;
   try {
     await auth.register({
+      nickname: regForm.nickname,
       email: regForm.email,
       phone: regForm.phone,
       password: regForm.password,
@@ -376,6 +410,7 @@ async function doReset() {
 }
 
 onMounted(async () => {
+  if (route.query.tab === 'register') tab.value = 'register';
   const invite = route.query.invite;
   if (typeof invite === 'string' && invite.trim()) {
     regForm.inviteCode = invite.trim().toUpperCase();
@@ -710,6 +745,46 @@ onMounted(async () => {
   margin: 0;
   text-align: center;
   font-size: 11px;
+  color: var(--ink-3);
+}
+.promo-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff8e6;
+  border: 1px solid #f3dfa8;
+  color: #7a5a00;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.promo-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #d8a300;
+}
+.closed-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 22px 20px;
+  border-radius: 14px;
+  border: 1px dashed #c9dcf7;
+  background: #f5f9ff;
+}
+.closed-box strong {
+  font-size: 15px;
+  color: var(--ink);
+}
+.closed-box p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.8;
   color: var(--ink-3);
 }
 .oauth {

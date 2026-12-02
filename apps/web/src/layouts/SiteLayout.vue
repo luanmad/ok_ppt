@@ -1,5 +1,18 @@
 <template>
   <div class="site">
+    <a
+      v-if="site.settings?.notice"
+      class="announce"
+      :class="{ linkable: !!noticeHref }"
+      :href="noticeHref"
+      :target="noticeTarget"
+      :rel="noticeTarget ? 'noopener noreferrer' : undefined"
+    >
+      <span class="announce-tag">公告</span>
+      <span class="announce-text">{{ site.settings.notice }}</span>
+      <span v-if="noticeHref" class="announce-arrow">查看详情 →</span>
+    </a>
+
     <header class="hd">
       <div class="container hd-inner">
         <RouterLink to="/" class="brand" aria-label="OK PPT 职业规划资料站">
@@ -124,6 +137,8 @@ const year = new Date().getFullYear();
 
 const navCats = computed(() => site.rootCategories.slice(0, 3));
 const logoSrc = computed(() => site.settings?.logoLightUrl || '/brand/logo-light.png');
+const noticeHref = computed<string | undefined>(() => site.settings?.noticeLink || undefined);
+const noticeTarget = computed(() => (noticeHref.value && !noticeHref.value.startsWith('/') ? '_blank' : undefined));
 const featuredCatId = computed(() => {
   const hit = site.rootCategories.find((c) => c.name.includes('精选'));
   return hit ? hit.id : undefined;
@@ -150,6 +165,46 @@ async function onLogout() {
   display: flex;
   flex-direction: column;
   background: var(--bg);
+}
+.announce {
+  min-height: 38px;
+  padding: 7px clamp(16px, 4vw, 40px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: linear-gradient(90deg, #eaf3ff, #f5f9ff 45%, #eaf3ff);
+  border-bottom: 1px solid #dbe8fb;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.announce.linkable:hover {
+  color: var(--brand);
+}
+.announce-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--brand);
+  border: 1px solid #bcd6f7;
+  background: #fff;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.announce-text {
+  font-size: 13px;
+  line-height: 1.5;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.announce-arrow {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand);
 }
 .hd {
   position: sticky;

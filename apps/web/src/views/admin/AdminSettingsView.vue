@@ -42,6 +42,9 @@
           <el-form-item label="顶部公告（留空则不显示）">
             <el-input v-model="form.notice" type="textarea" :rows="2" maxlength="200" placeholder="如：本周新增 120 份环境类专业资料" />
           </el-form-item>
+          <el-form-item label="公告跳转链接（选填）">
+            <el-input v-model="form.noticeLink" maxlength="500" placeholder="如 /me 或 https://example.com/activity；留空则公告不可点击" />
+          </el-form-item>
 
           <div class="two">
             <el-form-item label="VIP 联系方式">
@@ -51,6 +54,19 @@
               <el-input v-model="form.icp" maxlength="80" placeholder="如：粤ICP备xxxxxxxx号" />
             </el-form-item>
           </div>
+          <el-form-item label="VIP 二维码（选填）">
+            <div class="asset-row">
+              <div class="asset-preview qr">
+                <img v-if="form.vipQrUrl" :src="form.vipQrUrl" alt="VIP 二维码" />
+                <span v-else>未上传</span>
+              </div>
+              <div class="asset-actions">
+                <button type="button" class="pill soft sm" @click="pickAsset('vipQr')">上传二维码</button>
+                <button v-if="form.vipQrUrl" type="button" class="link-btn" @click="form.vipQrUrl = ''">移除</button>
+                <p>支持 PNG / JPG / WebP，8MB 以内。展示在资料详情页 VIP 联系区域。</p>
+              </div>
+            </div>
+          </el-form-item>
           <el-form-item label="SEO 关键词（英文逗号分隔）">
             <el-input v-model="form.seoKeywords" maxlength="200" />
           </el-form-item>
@@ -195,6 +211,113 @@
       <section class="card block span">
         <div class="block-head">
           <div>
+            <h2>推广期注册奖励</h2>
+            <p>开启后，前 N 名新注册的普通会员在基础注册积分之外，额外获得 M 积分；前台首页与注册页会显示活动提示</p>
+          </div>
+          <span class="promo-state" :class="{ on: promo.enabled }">{{ promo.enabled ? '活动进行中' : '活动已关闭' }}</span>
+        </div>
+        <div class="quota-grid">
+          <div class="quota-item">
+            <div class="quota-head">
+              <strong>开启推广奖励</strong>
+              <el-switch v-model="promo.enabled" />
+            </div>
+            <span>开启时开始计数；关闭后再次开启会从 0 重新计数</span>
+          </div>
+          <div class="quota-item">
+            <strong>前 N 名</strong>
+            <el-input-number v-model="promo.limit" :min="1" :max="100000" :step="1" />
+            <span>按活动开始后的注册顺序计算</span>
+          </div>
+          <div class="quota-item">
+            <strong>额外奖励 M 积分</strong>
+            <el-input-number v-model="promo.bonus" :min="0" :max="100000" :step="1" />
+            <span>与注册赠送积分叠加发放</span>
+          </div>
+          <div class="quota-item">
+            <strong>活动标题</strong>
+            <el-input v-model="promo.title" maxlength="40" placeholder="新用户注册福利" />
+            <span>展示在前台提示条和注册页</span>
+          </div>
+          <div class="quota-item span-two">
+            <strong>补充说明</strong>
+            <el-input v-model="promo.desc" maxlength="120" placeholder="如：名额有限，先到先得" />
+            <span>选填；前台会用活动规则自动显示“前 N 名 / 剩余名额”</span>
+          </div>
+        </div>
+        <div class="promo-stats">
+          <span>当前已注册 <b>{{ promoStats?.claimed ?? 0 }}</b> 人</span>
+          <span>剩余名额 <b>{{ promoStats?.remaining ?? promo.limit }}</b> 名</span>
+          <span class="muted">统计数据来自前台公开接口，保存后自动刷新</span>
+        </div>
+        <div class="save-row">
+          <span class="hint">奖励在注册事务内发放，按 0.1 积分精度记账；推广奖励流水类型为 PROMO_BONUS</span>
+          <button class="pill primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button>
+        </div>
+      </section>
+
+      <section class="card block span">
+        <div class="block-head">
+          <div>
+            <h2>首页广告栏</h2>
+            <p>固定展示在首页首屏下方，可整体点击跳转；关闭后前台立即隐藏</p>
+          </div>
+          <span class="promo-state" :class="{ on: ad.enabled }">{{ ad.enabled ? '广告已开启' : '广告已关闭' }}</span>
+        </div>
+        <div class="quota-grid">
+          <div class="quota-item">
+            <div class="quota-head">
+              <strong>启用广告栏</strong>
+              <el-switch v-model="ad.enabled" />
+            </div>
+            <span>关闭后不占用首页版面</span>
+          </div>
+          <div class="quota-item">
+            <strong>角标文字</strong>
+            <el-input v-model="ad.label" maxlength="8" placeholder="推广" />
+            <span>如“推广 / 合作 / 活动”</span>
+          </div>
+          <div class="quota-item span-two">
+            <strong>广告标题</strong>
+            <el-input v-model="ad.title" maxlength="40" placeholder="例如：求职季 · 简历诊断服务" />
+            <span>建议 12-24 个字，移动端会自动换行</span>
+          </div>
+          <div class="quota-item span-two">
+            <strong>广告说明</strong>
+            <el-input v-model="ad.subtitle" maxlength="120" placeholder="一句话说明广告内容或优惠信息" />
+            <span>选填；与标题、图片至少填一项，否则前台不展示</span>
+          </div>
+          <div class="quota-item">
+            <strong>跳转链接</strong>
+            <el-input v-model="ad.linkUrl" maxlength="500" placeholder="/me 或 https://example.com" />
+            <span>留空时广告仅展示、不可点击；仅允许站内路径或 http(s)</span>
+          </div>
+          <div class="quota-item">
+            <strong>按钮文案</strong>
+            <el-input v-model="ad.buttonText" maxlength="12" placeholder="了解详情" />
+            <span>仅在有跳转链接时显示</span>
+          </div>
+        </div>
+        <div class="asset-row ad-asset">
+          <div class="asset-preview ad">
+            <img v-if="ad.imageUrl" :src="ad.imageUrl" alt="广告图" />
+            <span v-else>未上传广告图</span>
+          </div>
+          <div class="asset-actions">
+            <button type="button" class="pill soft sm" @click="pickAsset('adImage')">上传广告图</button>
+            <button v-if="ad.imageUrl" type="button" class="link-btn" @click="ad.imageUrl = ''">移除</button>
+            <p>支持 PNG / JPG / WebP，8MB 以内，建议横图 3:1；不上传时右侧显示品牌色占位图。</p>
+          </div>
+        </div>
+        <div class="save-row">
+          <span class="hint">前台限制标题 40 字、说明 120 字、角标 8 字、按钮 12 字；链接会自动过滤危险协议</span>
+          <button class="pill primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button>
+        </div>
+      </section>
+
+      <section class="card block span">
+        <div class="block-head">
+          <div>
             <h2>注册邮件发送</h2>
             <p>用于注册、找回密码验证码；授权码 AES-256-GCM 加密后落库，页面不会显示明文</p>
           </div>
@@ -315,13 +438,15 @@
         </div>
         <p class="logo-tip">上传会自动把当前版本存档，可一键回滚；恢复后前台立即生效。</p>
         <input ref="logoInput" type="file" accept=".png,.jpg,.jpeg,.webp,.svg" hidden @change="uploadLogo" />
+        <input ref="vipQrInput" type="file" accept=".png,.jpg,.jpeg,.webp" hidden @change="uploadAsset($event, 'vipQr')" />
+        <input ref="adImageInput" type="file" accept=".png,.jpg,.jpeg,.webp" hidden @change="uploadAsset($event, 'adImage')" />
       </section>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { api } from '@/api';
 import { errorMessage } from '@/api/http';
@@ -334,6 +459,8 @@ const themes = THEME_OPTIONS;
 const logoHistory = ref<any[]>([]);
 const restoring = ref(false);
 const logoInput = ref<HTMLInputElement>();
+const vipQrInput = ref<HTMLInputElement>();
+const adImageInput = ref<HTMLInputElement>();
 const logoVariant = ref<'light' | 'dark'>('light');
 
 const form = reactive<any>({
@@ -349,10 +476,33 @@ const form = reactive<any>({
   heroTitle: '',
   heroDesc: '',
   notice: '',
+  noticeLink: '',
   vipContact: '',
+  vipQrUrl: '',
   icp: '',
   seoKeywords: '',
 });
+
+const promo = reactive({
+  enabled: false,
+  limit: 100,
+  bonus: 50,
+  title: '新用户注册福利',
+  desc: '推广期间，前 100 名注册的普通会员额外赠送 50 积分',
+  startedAt: '',
+});
+
+const ad = reactive({
+  enabled: false,
+  label: '推广',
+  title: '',
+  subtitle: '',
+  imageUrl: '',
+  linkUrl: '',
+  buttonText: '了解详情',
+});
+
+const promoStats = computed(() => site.settings?.registerPromo);
 
 const features = reactive<Record<string, boolean>>({
   register: true,
@@ -419,16 +569,21 @@ async function load() {
       heroTitle: data.heroTitle || '',
       heroDesc: data.heroDesc || '',
       notice: data.notice || '',
+      noticeLink: data.noticeLink || '',
       vipContact: data.vipContact || '',
+      vipQrUrl: data.vipQrUrl || '',
       icp: data.icp || '',
       seoKeywords: data.seoKeywords || '',
     });
     Object.assign(features, data.features || {});
     Object.assign(quota, data.downloadQuota || {});
     Object.assign(points, data.points || {});
+    Object.assign(promo, data.registerPromo || {});
+    Object.assign(ad, data.ad || {});
     Object.assign(mail, data.mail || {});
     mailAuthCode.value = '';
     logoHistory.value = Array.isArray(data.logoHistory) ? data.logoHistory : [];
+    await site.fetch(true);
   } catch (e: any) {
     ElMessage.error(errorMessage(e, '站点设置加载失败'));
   }
@@ -469,6 +624,38 @@ async function uploadLogo(event: Event) {
   }
 }
 
+function pickAsset(kind: 'vipQr' | 'adImage') {
+  if (kind === 'vipQr') vipQrInput.value?.click();
+  else adImageInput.value?.click();
+}
+
+async function uploadAsset(event: Event, kind: 'vipQr' | 'adImage') {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) {
+    ElMessage.error('图片不能超过 8MB');
+    return;
+  }
+  const body = new FormData();
+  body.append('file', file);
+  body.append('kind', kind);
+  try {
+    const res = await api.adminUploadAsset(body);
+    const s = res.settings || {};
+    if (kind === 'vipQr') {
+      form.vipQrUrl = s.vipQrUrl || res.url || '';
+    } else {
+      Object.assign(ad, s.ad || { imageUrl: res.url });
+    }
+    ElMessage.success(kind === 'vipQr' ? 'VIP 二维码已更新' : '广告图已更新');
+    await site.fetch(true);
+  } catch (e: any) {
+    ElMessage.error(errorMessage(e, '图片上传失败'));
+  }
+}
+
 async function restoreLogo() {
   restoring.value = true;
   try {
@@ -498,11 +685,13 @@ async function save() {
       features: { ...features },
       downloadQuota: { ...quota },
       points: { ...points },
+      registerPromo: { ...promo },
+      ad: { ...ad },
       mail: { ...mail, authCode: mailAuthCode.value || undefined },
     });
     mailAuthCode.value = '';
     ElMessage.success('站点设置已保存');
-    await Promise.all([site.fetch(true), load()]);
+    await load();
   } catch (e: any) {
     ElMessage.error(errorMessage(e, '保存失败'));
   } finally {
@@ -823,12 +1012,128 @@ onMounted(load);
   font-size: 11px;
   color: var(--ink-3);
 }
+.promo-state {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #f5f7fa;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.promo-state.on {
+  background: #fff6df;
+  color: #8a6100;
+}
+.promo-stats {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f8fafd;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.promo-stats b {
+  color: var(--brand);
+  font-size: 14px;
+  margin: 0 2px;
+}
+.promo-stats .muted {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.asset-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+}
+.asset-preview {
+  width: 112px;
+  height: 112px;
+  border-radius: 12px;
+  border: 1px dashed #c9dcf7;
+  background: #f6f9fe;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.asset-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.asset-preview span {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.asset-preview.ad {
+  width: 210px;
+  height: 96px;
+}
+.asset-preview.ad img {
+  object-fit: cover;
+}
+.asset-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.asset-actions p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+.link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #b45555;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.ad-asset {
+  margin-top: 16px;
+}
 @media (max-width: 1080px) {
   .grid {
     grid-template-columns: 1fr;
   }
   .two {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 720px) {
+  .asset-row {
+    flex-direction: column;
+  }
+  .asset-preview.ad {
+    width: 100%;
+  }
+  .save-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .save-row .pill {
+    width: 100%;
+    white-space: nowrap;
+  }
+  .promo-stats {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
   }
 }
 </style>

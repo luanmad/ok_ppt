@@ -18,6 +18,7 @@ import { CaptchaService } from '../security/captcha.service';
 import { MailService } from '../security/mail.service';
 import { RateLimitService } from '../security/rate-limit.service';
 import { VerificationService } from '../security/verification.service';
+import { SettingsService } from '../settings/settings.service';
 import { LoginDto, RegisterDto, ResetPasswordDto, SendEmailCodeDto } from './auth.dto';
 
 export const REFRESH_COOKIE = 'okppt_rt';
@@ -50,7 +51,16 @@ export class AuthService {
     private readonly mail: MailService,
     private readonly rateLimit: RateLimitService,
     private readonly points: PointsService,
+    private readonly settings: SettingsService,
   ) {}
+
+  private async assertRegisterOpen() {
+    const all: any = await this.settings.getAll();
+    if (all.features?.register === false) {
+      throw new ForbiddenException('当前暂未开放注册，请关注站点公告');
+    }
+    return all;
+  }
 
   captchaCode() {
     return this.captcha.create();
@@ -70,6 +80,7 @@ export class AuthService {
 
   async sendEmailCode(dto: SendEmailCodeDto, ip: string) {
     await this.requireCaptcha(dto.captchaId, dto.captchaCode);
+    if (dto.scene === 'register') await this.assertRegisterOpen();
 
     await this.rateLimit.consume('email:60s', dto.email, 1, 60, '验证码发送过于频繁');
     await this.rateLimit.consume('email:1h', dto.email, 5, 3600, '该邮箱 1 小时内获取验证码次数过多');
@@ -91,12 +102,15 @@ export class AuthService {
 
   async register(dto: RegisterDto, ip: string, res: Response) {
     await this.requireCaptcha(dto.captchaId, dto.captchaCode);
+    const all = await this.assertRegisterOpen();
     this.assertPasswordStrength(dto.password);
 
     const emailTaken = await this.prisma.user.findUnique({ where: { email: dto.email } });
     if (emailTaken) throw new ConflictException('该邮箱已注册');
     const phoneTaken = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
     if (phoneTaken) throw new ConflictException('该手机号已注册');
+    const nicknameTaken = await this.prisma.user.findFirst({ where: { nickname: dto.nickname } });
+    if (nicknameTaken) throw new ConflictException('该昵称已被使用，请更换');
 
     await this.verification.verifyAndConsume(dto.email, 'register', dto.code);
 
@@ -110,24 +124,59 @@ export class AuthService {
     const roleUser = await this.prisma.role.findUnique({ where: { code: 'USER' } });
     const referralCode = await this.points.newReferralCode();
     const pointsConfig = await this.points.getConfig();
+    const promo = all.registerPromo || {};
+    const promoStart = promo.startedAt ? new Date(promo.startedAt) : null;
+    const promoUsable =
+      promo.enabled === true &&
+      Number(promo.bonus) > 0 &&
+      Number(promo.limit) > 0 &&
+      promoStart !== null &&
+      !Number.isNaN(promoStart.getTime());
+    let promoRank: number | null = null;
 
-    const user = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.user.create({
-        data: {
-          email: dto.email,
-          phone: dto.phone,
-          passwordHash,
-          nickname: `会员${dto.phone.slice(-4)}`,
-          status: 'active',
-          points: 0,
-          referralCode,
-        },
+    let user: any;
+    try {
+      user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            email: dto.email,
+            phone: dto.phone,
+            passwordHash,
+            nickname: dto.nickname,
+            status: 'active',
+            points: 0,
+            referralCode,
+          },
+        });
+        if (promoUsable) {
+          // 创建后再按自增 id 排名，SQLite 写事务串行，可避免并发注册抢到同一名次
+          const rank = await tx.user.count({
+            where: { createdAt: { gte: promoStart as Date }, id: { lte: created.id } },
+          });
+          if (rank <= Number(promo.limit)) promoRank = rank;
+        }
+        if (roleUser) await tx.userRole.create({ data: { userId: created.id, roleId: roleUser.id } });
+        await this.points.grantRegistration(tx, created.id, pointsConfig);
+        if (inviter) await this.points.grantReferral(tx, created.id, inviter.id, pointsConfig);
+        if (promoRank) {
+          await this.points.grantRegisterPromo(
+            tx,
+            created.id,
+            Number(promo.bonus),
+            promoRank,
+            Number(promo.limit),
+          );
+        }
+        return created;
       });
-      if (roleUser) await tx.userRole.create({ data: { userId: created.id, roleId: roleUser.id } });
-      await this.points.grantRegistration(tx, created.id, pointsConfig);
-      if (inviter) await this.points.grantReferral(tx, created.id, inviter.id, pointsConfig);
-      return created;
-    });
+    } catch (e: any) {
+      if (e?.code === 'P2002') {
+        const target = String(e?.meta?.target || '');
+        if (target.includes('nickname')) throw new ConflictException('该昵称已被使用，请更换');
+        throw new ConflictException('邮箱、手机号或邀请码已被占用，请检查后重试');
+      }
+      throw e;
+    }
 
     const loaded = await this.loadUser(user.id);
     return this.issueSession(loaded, res);

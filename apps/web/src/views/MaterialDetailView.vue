@@ -87,6 +87,10 @@
                 <p v-else>免费注册账号即可预览每一页内容，确认风格与结构后再决定是否下载。</p>
                 <RouterLink v-if="!auth.isLoggedIn" to="/login" class="pill primary">免费登录 / 注册</RouterLink>
                 <span v-else class="lock-tip">{{ site.settings?.vipContact || '请联系站点管理员开通 VIP' }}</span>
+                <div v-if="site.settings?.vipQrUrl" class="vip-qr">
+                  <img :src="site.settings.vipQrUrl" alt="VIP 联系方式二维码" loading="lazy" />
+                  <span>扫码联系管理员开通 VIP</span>
+                </div>
               </div>
             </div>
           </template>
@@ -180,6 +184,10 @@
               </div>
               <p>普通会员可预览并下载原件，下载按文件大小扣积分；VIP 与超管免积分下载。</p>
               <span class="contact">{{ site.settings?.vipContact || '请联系站点管理员开通 VIP' }}</span>
+              <div v-if="site.settings?.vipQrUrl" class="vip-qr in-box">
+                <img :src="site.settings.vipQrUrl" alt="VIP 联系方式二维码" loading="lazy" />
+                <span>扫码联系管理员开通 VIP</span>
+              </div>
             </div>
           </template>
 
@@ -966,6 +974,39 @@ onUnmounted(stopPoll);
   font-size: 12px;
   font-weight: 600;
   color: #6b4f00;
+}
+.vip-qr {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 8px;
+  width: fit-content;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(218, 193, 121, 0.45);
+}
+.vip-qr img {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  border-radius: 6px;
+  display: block;
+  background: #fff;
+}
+.vip-qr span {
+  max-width: 110px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: #8a7222;
+}
+.vip-qr.in-box {
+  margin-top: 10px;
+}
+.vip-qr.in-box img {
+  width: 104px;
+  height: 104px;
 }
 .action-row {
   margin-top: 16px;

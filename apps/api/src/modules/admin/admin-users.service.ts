@@ -14,6 +14,29 @@ export class AdminUsersService {
     private readonly points: PointsService,
   ) {}
 
+  private async assertNicknameFree(nickname: string, excludeId?: number) {
+    const hit = await this.prisma.user.findFirst({
+      where: { nickname, ...(excludeId ? { NOT: { id: excludeId } } : {}) },
+      select: { id: true },
+    });
+    if (hit) throw new ConflictException('该昵称已被使用，请更换');
+  }
+
+  private async fallbackNickname(phone?: string) {
+    const base = `会员${(phone || '').slice(-4) || Math.floor(1000 + Math.random() * 9000)}`;
+    let candidate = base;
+    for (let i = 2; i < 20; i += 1) {
+      const hit = await this.prisma.user.findFirst({ where: { nickname: candidate }, select: { id: true } });
+      if (!hit) return candidate;
+      candidate = `${base}${i}`;
+    }
+    throw new ConflictException('昵称生成冲突，请手动填写昵称');
+  }
+
+  private isNicknameConflict(e: any) {
+    return e?.code === 'P2002' && String(e?.meta?.target || '').includes('nickname');
+  }
+
   async list(query: any) {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20));
@@ -78,15 +101,25 @@ export class AdminUsersService {
       if (phoneExists) throw new ConflictException('该手机号已存在');
     }
     const passwordHash = await bcrypt.hash(dto.password, envNumber('BCRYPT_COST', 12));
-    const user = await this.prisma.user.create({
-      data: {
-        email: dto.email,
-        phone: dto.phone || null,
-        nickname: dto.nickname || `会员${(dto.phone || '').slice(-4)}`,
-        passwordHash,
-        status: 'active',
-      },
-    });
+    const nickname = dto.nickname?.trim()
+      ? dto.nickname.trim()
+      : await this.fallbackNickname(dto.phone);
+    if (dto.nickname?.trim()) await this.assertNicknameFree(nickname);
+    let user: any;
+    try {
+      user = await this.prisma.user.create({
+        data: {
+          email: dto.email,
+          phone: dto.phone || null,
+          nickname,
+          passwordHash,
+          status: 'active',
+        },
+      });
+    } catch (e: any) {
+      if (this.isNicknameConflict(e)) throw new ConflictException('该昵称已被使用，请更换');
+      throw e;
+    }
 
     let codes = (dto.roles && dto.roles.length ? dto.roles : ['USER']).slice();
     if (dto.vipExpireAt && new Date(dto.vipExpireAt) > new Date() && !codes.includes('VIP')) codes.push('VIP');
@@ -117,7 +150,18 @@ export class AdminUsersService {
     };
 
     if (dto.nickname !== undefined) {
-      await this.prisma.user.update({ where: { id }, data: { nickname: dto.nickname } });
+      const nickname = dto.nickname.trim();
+      if (nickname) {
+        await this.assertNicknameFree(nickname, id);
+        try {
+          await this.prisma.user.update({ where: { id }, data: { nickname } });
+        } catch (e: any) {
+          if (this.isNicknameConflict(e)) throw new ConflictException('该昵称已被使用，请更换');
+          throw e;
+        }
+      } else {
+        await this.prisma.user.update({ where: { id }, data: { nickname: null } });
+      }
     }
     if (dto.status !== undefined) {
       await this.prisma.user.update({ where: { id }, data: { status: dto.status } });

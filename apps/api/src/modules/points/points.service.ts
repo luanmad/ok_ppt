@@ -124,6 +124,17 @@ export class PointsService {
     return this.addPoints(tx, userId, config.registerBonus, 'REGISTER_BONUS', '注册赠送积分');
   }
 
+  /** 推广期前 N 名注册奖励；rank 为含本次在内的名次 */
+  async grantRegisterPromo(tx: Tx, userId: number, bonus: number, rank: number, limit: number) {
+    return this.addPoints(
+      tx,
+      userId,
+      bonus,
+      'PROMO_BONUS',
+      `推广期注册奖励（前 ${limit} 名，第 ${rank} 名）`,
+    );
+  }
+
   async grantReferral(tx: Tx, inviteeId: number, inviterId: number, config: PointsConfig) {
     await tx.user.update({
       where: { id: inviteeId },

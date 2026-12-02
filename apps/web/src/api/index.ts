@@ -33,7 +33,28 @@ export type SiteInfo = {
     heroTitle: string;
     heroDesc: string;
     notice: string;
+    noticeLink?: string;
     vipContact: string;
+    vipQrUrl?: string;
+    registerPromo?: {
+      enabled: boolean;
+      active: boolean;
+      limit: number;
+      bonus: number;
+      title: string;
+      desc: string;
+      claimed: number;
+      remaining: number;
+    };
+    ad?: {
+      enabled: boolean;
+      label: string;
+      title: string;
+      subtitle: string;
+      imageUrl: string;
+      linkUrl: string;
+      buttonText: string;
+    };
     icp: string;
     seoKeywords: string;
     features: Record<string, boolean>;
@@ -150,6 +171,9 @@ export const api = {
 
   adminUploadLogo: (form: FormData) =>
     http.post<{ data: any }>('/admin/settings/logo', form).then((r) => r.data.data),
+
+  adminUploadAsset: (form: FormData) =>
+    http.post<{ data: any }>('/admin/settings/asset', form).then((r) => r.data.data),
 
   adminRestoreLogo: () => http.post<{ data: any }>('/admin/settings/logo/restore').then((r) => r.data.data),
 

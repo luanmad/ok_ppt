@@ -35,6 +35,12 @@ export class RegisterDto {
   @Matches(/^1[3-9]\d{9}$/, { message: '手机号格式不正确' })
   phone: string;
 
+  @Transform(trim)
+  @IsString({ message: '请填写昵称' })
+  @Length(2, 20, { message: '昵称长度需为 2-20 个字符' })
+  @Matches(/^[\u4e00-\u9fa5A-Za-z0-9_-]+$/, { message: '昵称只能包含中文、字母、数字、下划线或短横线' })
+  nickname: string;
+
   @IsString()
   @MinLength(8, { message: '密码至少 8 位' })
   @MaxLength(64)
