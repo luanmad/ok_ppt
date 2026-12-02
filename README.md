@@ -169,6 +169,8 @@ location /protected/ { internal; alias /srv/ok-ppt/data/materials/; }
 
 完整步骤（系统依赖、环境变量、数据库初始化、资料同步、预览图生成、systemd、备份、排障）见 [docs/部署手册.md](docs/部署手册.md)，接口清单见 [docs/接口说明.md](docs/接口说明.md)。
 
+给其他 AI 工具（WorkBuddy 等）使用的领域 Skill：[docs/skills/okppt-membership-points-invite/SKILL.md](docs/skills/okppt-membership-points-invite/SKILL.md)，覆盖会员层级、积分计费、邀请奖励、签到与下载配额。
+
 Docker 部署：
 
 - Ubuntu 24.04 + Docker Compose（正式生产）：[docs/部署-Ubuntu24.04-Docker.md](docs/部署-Ubuntu24.04-Docker.md)
