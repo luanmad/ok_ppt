@@ -1,0 +1,15 @@
+.git
+.gitignore
+node_modules
+**/node_modules
+apps/*/dist
+data
+docs
+scripts
+reports
+*.log
+.env
+.env.*
+deploy/.env.production
+.DS_Store
+Thumbs.db

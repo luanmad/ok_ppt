@@ -166,7 +166,12 @@ location /protected/ { internal; alias /srv/ok-ppt/data/materials/; }
 
 完整步骤（系统依赖、环境变量、数据库初始化、资料同步、预览图生成、systemd、备份、排障）见 [docs/部署手册.md](docs/部署手册.md)，接口清单见 [docs/接口说明.md](docs/接口说明.md)。
 
-容器化（可选，未做实机验证）：`deploy/Dockerfile.api`、`deploy/Dockerfile.web`、`deploy/docker-compose.yml`、`deploy/nginx.docker.conf`。
+Docker 部署：
+
+- Ubuntu 24.04 + Docker Compose（正式生产）：[docs/部署-Ubuntu24.04-Docker.md](docs/部署-Ubuntu24.04-Docker.md)
+- macOS + Docker Desktop（本机验收/演示）：[docs/部署-macOS-Docker-Desktop.md](docs/部署-macOS-Docker-Desktop.md)
+
+两套容器方案共用 `deploy/Dockerfile.api`、`deploy/Dockerfile.web`、`deploy/docker-compose.yml`、`deploy/nginx.docker.conf`；`8080` 仅绑定 `127.0.0.1`，正式环境需在前置 Nginx/Caddy 上终止 HTTPS。容器镜像不含 LibreOffice/Python 预览生成环境，已有预览可直接使用，补图需在宿主机执行脚本。
 
 ---
 

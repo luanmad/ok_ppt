@@ -1,6 +1,6 @@
 # 职业规划资料站 · API 镜像（可选部署方式，本地开发不必使用）
 # 说明：预览图生成依赖 LibreOffice，本镜像默认不含；如需在容器内生成，
-# 请在 soffice 阶段按 docs/部署手册.md 追加安装 libreoffice + 中文字体。
+# 请参考 docs/部署-Ubuntu24.04-Docker.md 的“预览图限制”章节，在宿主机补图。
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 
