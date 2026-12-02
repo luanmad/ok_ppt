@@ -20,7 +20,7 @@
               <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.7" />
               <path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
             </svg>
-            <input v-model="keyword" placeholder="搜索专业、关键词或编号" />
+            <input v-model="keyword" maxlength="50" placeholder="搜索专业、关键词或编号" />
             <button class="pill primary sbtn" type="submit">搜索资料</button>
           </form>
 
@@ -148,7 +148,10 @@
 
       <div class="toolbar">
         <div class="result">
-          <span v-if="keyword" class="kw">“{{ keyword }}”</span>
+          <span v-if="keyword" class="kw">
+            “{{ keyword }}”
+            <button class="kw-clear" title="清空搜索关键词" @click="clearKeyword">×</button>
+          </span>
           共 <b class="num">{{ total }}</b> 份资料
         </div>
         <div class="sorts">
@@ -224,10 +227,10 @@ const majorId = ref<number | null>(null);
 const showAllChildren = ref(false);
 const visibleCount = 18;
 
-const fallbackHotWords = ['环境工程', '学前教育', '计算机', '护理学', '会计学', '土木工程'];
+const fallbackHotWords = ['环境工程', '学前教育', '计算机', '护理学', '会计学', '土木工程', '临床医学', '汉语言', '市场营销', '英语'];
 const hotWords = computed(() => {
   const dynamic = site.info?.hotKeywords;
-  return Array.isArray(dynamic) && dynamic.length ? dynamic.slice(0, 6) : fallbackHotWords;
+  return Array.isArray(dynamic) && dynamic.length ? dynamic.slice(0, 10) : fallbackHotWords;
 });
 
 const childCats = computed<Category[]>(() => {
@@ -306,9 +309,18 @@ function setSort(s: 'latest' | 'popular') {
 
 function onSearch() {
   page.value = 1;
+  keyword.value = keyword.value.trim();
   catId.value = null;
   majorId.value = null;
   showAllChildren.value = false;
+  if (keyword.value) api.logSearch(keyword.value).catch(() => {});
+  syncQuery();
+  load();
+}
+
+function clearKeyword() {
+  keyword.value = '';
+  page.value = 1;
   syncQuery();
   load();
 }
@@ -786,6 +798,26 @@ h1 {
 .kw {
   color: var(--brand);
   margin-right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.kw-clear {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--brand);
+  font-size: 16px;
+  line-height: 20px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.kw-clear:hover {
+  background: var(--brand);
+  color: #fff;
 }
 .sorts {
   display: flex;

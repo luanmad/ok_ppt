@@ -60,6 +60,9 @@ export const api = {
   materials: (params: Record<string, any>) =>
     http.get<{ data: any }>('/materials', { params }).then((r) => r.data.data),
 
+  logSearch: (keyword: string) =>
+    http.post<{ data: { logged: boolean } }>('/materials/search-log', { keyword }).then((r) => r.data.data),
+
   material: (code: string) => http.get<{ data: any }>(`/materials/${code}`).then((r) => r.data.data),
 
   requestPreview: (code: string) =>

@@ -310,6 +310,18 @@ model SiteSetting {
   @@map("site_settings")
 }
 
+model SearchLog {
+  id        Int      @id @default(autoincrement())
+  keyword   String
+  userId    Int?     @map("user_id")
+  ip        String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([keyword])
+  @@index([createdAt])
+  @@map("search_logs")
+}
+
 // 限流计数（Redis 的可降级替代；单机起步，重启清零可接受）
 model RateLimit {
   id        Int      @id @default(autoincrement())

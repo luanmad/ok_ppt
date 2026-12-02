@@ -34,6 +34,18 @@ export class MaterialsController {
     return this.materials.list(query as any, user);
   }
 
+  /** 公开记录搜索词；仅显式提交搜索时由前端调用，用于热门搜索 Top10 */
+  @Public()
+  @Post('search-log')
+  @HttpCode(200)
+  logSearch(
+    @Body() body: { keyword?: string },
+    @CurrentUser() user?: AuthUser,
+    @Req() req?: Request,
+  ) {
+    return this.materials.logSearch(body?.keyword || '', user, req ? getIp(req) : undefined);
+  }
+
   @Public()
   @Get(':code')
   detail(@Param('code') code: string, @CurrentUser() user?: AuthUser) {

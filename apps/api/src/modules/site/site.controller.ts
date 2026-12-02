@@ -18,17 +18,24 @@ export class SiteController {
   @Public()
   @Get()
   async site() {
-    const [settings, categories, materialCount, downloadSum] = await Promise.all([
+    const [settings, categories, materialCount, downloadSum, searchRank] = await Promise.all([
       this.settings.getPublic(),
       this.materials.categories(),
       this.prisma.material.count({ where: { status: 'enabled' } }),
       this.prisma.material.aggregate({ where: { status: 'enabled' }, _sum: { downloadCount: true } }),
+      this.prisma.searchLog.groupBy({
+        by: ['keyword'],
+        _count: { keyword: true },
+        orderBy: [{ _count: { keyword: 'desc' } }, { keyword: 'asc' }],
+        take: 10,
+      }),
     ]);
-    const hotKeywords = categories
-      .filter((c) => c.parentId !== null && c.count > 0)
-      .sort((a, b) => b.count - a.count || a.id - b.id)
-      .slice(0, 6)
-      .map((c) => c.name.replace(/专业$/, ''));
+    // 热门搜索：真实搜索次数降序取 Top10；冷启动不足 10 个时用固定词补齐
+    const fallbackHotKeywords = ['环境工程', '学前教育', '计算机', '护理学', '会计学', '土木工程', '临床医学', '汉语言', '市场营销', '英语'];
+    const hotKeywords = Array.from(new Set([
+      ...searchRank.map((row) => row.keyword),
+      ...fallbackHotKeywords,
+    ])).slice(0, 10);
     return {
       settings,
       categories,

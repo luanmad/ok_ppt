@@ -63,6 +63,20 @@ export class MaterialsService {
     private readonly settings: SettingsService,
   ) {}
 
+  /** 记录一次真实搜索：去掉首尾空格、压缩连续空白，最多保留 50 字 */
+  async logSearch(keyword: string, user?: AuthUser, ip?: string) {
+    const clean = String(keyword || '').trim().replace(/\s+/g, ' ').slice(0, 50);
+    if (!clean) return { logged: false };
+    await this.prisma.searchLog.create({
+      data: {
+        keyword: clean,
+        userId: user?.id ?? null,
+        ip: ip?.slice(0, 64) || null,
+      },
+    });
+    return { logged: true };
+  }
+
   async categories() {
     const [cats, grouped] = await Promise.all([
       this.prisma.category.findMany({ orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }),
