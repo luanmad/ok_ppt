@@ -224,7 +224,11 @@ const majorId = ref<number | null>(null);
 const showAllChildren = ref(false);
 const visibleCount = 18;
 
-const hotWords = ['环境工程', '学前教育', '计算机', '护理学', '会计学', '土木工程'];
+const fallbackHotWords = ['环境工程', '学前教育', '计算机', '护理学', '会计学', '土木工程'];
+const hotWords = computed(() => {
+  const dynamic = site.info?.hotKeywords;
+  return Array.isArray(dynamic) && dynamic.length ? dynamic.slice(0, 6) : fallbackHotWords;
+});
 
 const childCats = computed<Category[]>(() => {
   if (!catId.value) return [];
@@ -302,6 +306,9 @@ function setSort(s: 'latest' | 'popular') {
 
 function onSearch() {
   page.value = 1;
+  catId.value = null;
+  majorId.value = null;
+  showAllChildren.value = false;
   syncQuery();
   load();
 }

@@ -17,6 +17,8 @@ export const DEFAULT_SETTINGS = {
   heroBadge: '2025 职业生涯规划 · 资料库',
   /** 全站统一预览页数：0 表示全部展示；正整数表示所有人最多看前 N 页 */
   previewLimit: 0,
+  /** 是否在前台展示资料上架时间 */
+  showUploadTime: true,
   heroTitle: '把你的职业规划，做成一份拿得出手的作品',
   heroDesc: '2,195 份专业职业规划 PPT 范本（含 103 套通用模板），覆盖计算机、临床医学、学前教育等 360+ 专业方向，在线逐页预览、按需下载。',
   notice: '',
@@ -178,6 +180,7 @@ export class SettingsService {
       theme: all.theme,
       heroBadge: all.heroBadge,
       previewLimit: all.previewLimit,
+      showUploadTime: all.showUploadTime !== false,
       heroTitle: all.heroTitle,
       heroDesc: all.heroDesc,
       notice: all.notice,
@@ -236,6 +239,11 @@ export class SettingsService {
 
       if (key === 'previewLimit') {
         await this.save('previewLimit', toInt(value, 0, 0, 500), adminId);
+        continue;
+      }
+
+      if (key === 'showUploadTime') {
+        await this.save('showUploadTime', value !== false && value !== 'false', adminId);
         continue;
       }
 

@@ -29,6 +29,7 @@ export type SiteInfo = {
     theme: string;
     heroBadge: string;
     previewLimit?: number;
+    showUploadTime?: boolean;
     heroTitle: string;
     heroDesc: string;
     notice: string;
@@ -49,6 +50,7 @@ export type SiteInfo = {
     downloadQuota?: any;
   };
   categories: Category[];
+  hotKeywords?: string[];
   stats: { materialCount: number; categoryCount: number; downloadCount: number };
 };
 

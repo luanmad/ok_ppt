@@ -27,6 +27,12 @@
               <span class="limit-tip">0 = 全部展示；填 10 表示所有角色都只能看到前 10 页</span>
             </div>
           </el-form-item>
+          <el-form-item label="资料上架时间">
+            <div class="limit-row">
+              <el-switch v-model="form.showUploadTime" />
+              <span class="limit-tip">关闭后详情页隐藏具体上架时间，后台仍保留记录</span>
+            </div>
+          </el-form-item>
           <el-form-item label="首页主标题">
             <el-input v-model="form.heroTitle" maxlength="60" />
           </el-form-item>
@@ -339,6 +345,7 @@ const form = reactive<any>({
   theme: 'navy',
   heroBadge: '2025 职业生涯规划 · 资料库',
   previewLimit: 0,
+  showUploadTime: true,
   heroTitle: '',
   heroDesc: '',
   notice: '',
@@ -408,6 +415,7 @@ async function load() {
       theme: data.theme || 'navy',
       heroBadge: data.heroBadge || '2025 职业生涯规划 · 资料库',
       previewLimit: Number(data.previewLimit) || 0,
+      showUploadTime: data.showUploadTime !== false,
       heroTitle: data.heroTitle || '',
       heroDesc: data.heroDesc || '',
       notice: data.notice || '',

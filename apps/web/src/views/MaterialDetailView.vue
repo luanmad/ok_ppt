@@ -123,7 +123,7 @@
             <div class="info-item"><label>文件大小</label><span class="num">{{ formatSize(detail.fileSize) }}</span></div>
             <div class="info-item"><label>总页数</label><span class="num">{{ detail.pageCount ? detail.pageCount + ' 页' : '待确认' }}</span></div>
             <div class="info-item"><label>累计下载</label><span class="num">{{ detail.downloadCount }} 次</span></div>
-            <div class="info-item"><label>上架时间</label><span class="num">{{ formatDate(detail.createdAt) }}</span></div>
+            <div v-if="site.settings?.showUploadTime !== false" class="info-item"><label>上架时间</label><span class="num">{{ formatDate(detail.createdAt) }}</span></div>
           </div>
           <p class="disclaimer">
             本站资料均来源于公开渠道整理，仅供学习与参考，请勿用于商业倒卖或二次分发。下载后请在 24 小时内自行删除。

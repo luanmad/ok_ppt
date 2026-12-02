@@ -24,6 +24,11 @@ export class SiteController {
       this.prisma.material.count({ where: { status: 'enabled' } }),
       this.prisma.material.aggregate({ where: { status: 'enabled' }, _sum: { downloadCount: true } }),
     ]);
+    const hotKeywords = categories
+      .filter((c) => c.parentId !== null && c.count > 0)
+      .sort((a, b) => b.count - a.count || a.id - b.id)
+      .slice(0, 6)
+      .map((c) => c.name.replace(/专业$/, ''));
     return {
       settings,
       categories,
@@ -32,6 +37,7 @@ export class SiteController {
         categoryCount: categories.filter((c) => c.count > 0).length,
         downloadCount: downloadSum._sum.downloadCount || 0,
       },
+      hotKeywords,
     };
   }
 
