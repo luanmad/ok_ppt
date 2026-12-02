@@ -29,8 +29,6 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / 'data' / 'db' / 'app.db'
-PREVIEW_ROOT = ROOT / 'data' / 'materials' / 'preview'
-TMP_PDF = ROOT / 'data' / 'tmp' / 'preview-pdf'
 
 
 def load_env():
@@ -45,8 +43,26 @@ def load_env():
 
 
 ENV = load_env()
-MATERIALS_ROOT = Path(ENV.get('MATERIALS_ROOT', str(ROOT / 'data' / 'materials')))
-UPLOAD_ROOT = (ROOT / 'apps' / 'api' / ENV.get('UPLOAD_ROOT', '../../data/materials/uploads')).resolve()
+
+
+def setting(key: str, default: str = '') -> str:
+    """进程环境优先，其次 apps/api/.env；Docker 与裸机共用同一套变量。"""
+    return os.environ.get(key) or ENV.get(key) or default
+
+
+def resolve_path(key: str, default: Path, base: Path) -> Path:
+    raw = setting(key)
+    if not raw:
+        return Path(default)
+    p = Path(raw)
+    return p.resolve() if p.is_absolute() else (base / p).resolve()
+
+
+MATERIALS_ROOT = resolve_path('MATERIALS_ROOT', ROOT / 'data' / 'materials' / 'ppt', ROOT)
+UPLOAD_ROOT = resolve_path('UPLOAD_ROOT', ROOT / 'data' / 'materials' / 'uploads', ROOT / 'apps' / 'api')
+PREVIEW_ROOT = resolve_path('PREVIEW_ROOT', ROOT / 'data' / 'materials' / 'preview', ROOT / 'apps' / 'api')
+TMP_ROOT = resolve_path('TMP_ROOT', ROOT / 'data' / 'tmp', ROOT / 'apps' / 'api')
+TMP_PDF = TMP_ROOT / 'preview-pdf'
 
 
 def abs_path(file_key: str) -> Path:

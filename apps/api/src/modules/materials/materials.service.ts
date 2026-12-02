@@ -431,7 +431,7 @@ export class MaterialsService {
     child.on('exit', () => previewJobs.delete(code));
     child.unref();
     previewJobs.set(code, Date.now());
-    return { queued: true, reason: 'queued', message: '已提交后台生成，预计 20–60 秒完成' };
+    return { queued: true, reason: 'queued', message: '已提交后台生成，预计 30–120 秒完成' };
   }
 
   /** 查询预览生成进度：给前端进度条轮询，不依赖刷新详情页 */

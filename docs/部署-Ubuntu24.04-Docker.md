@@ -10,7 +10,7 @@
 
 1. **资料不在 Git 仓库里。** 当前约 3,821 条在架资料、6,548 个原件文件、24,473 张预览图；原件约 16.7 GB，预览与上传约 5.2 GB，部署数据合计约 22 GB，必须单独同步。
 2. **单机 SQLite，不要横向扩容。** `api` 只能跑 1 个副本，多个容器同时写 SQLite 会锁库。
-3. **Docker 版不包含预览生成环境。** 镜像里没有 LibreOffice / Python / 预览脚本，因此详情页“立即生成预览”和后台上传后的自动预览在容器内不可用。已有预览图可直接使用；需要补图时在宿主机上跑脚本（见第 10 节）。
+3. **预览生成已内置到 API 镜像。** 镜像包含 LibreOffice Impress、PyMuPDF、Pillow、中文字体和 `scripts/export-previews.py`，详情页“立即生成预览”可在容器内完成。Word 预览仍由导入流水线生成，不在这个接口里处理。
 4. **正式访问必须走 HTTPS。** `NODE_ENV=production` 时登录 Cookie 带 `Secure`，用 `http://服务器IP:8080` 登录会失败。调试请用 SSH 端口转发到本机 `localhost`，正式环境按第 8 节配 HTTPS。
 5. **8080 只监听回环地址。** `deploy/docker-compose.yml` 已固定为 `127.0.0.1:8080:80`，外网不能直连；由宿主机 Nginx / Caddy 反向代理并终止 TLS。
 
@@ -452,27 +452,40 @@ docker compose -f deploy/docker-compose.yml up -d
 
 ---
 
-## 10. 预览图与后台上传的限制
+## 10. 预览生成与新增资料
 
-当前 Docker 镜像只包含 Node 运行时，不含 Python、LibreOffice、PyMuPDF、预览脚本。因此：
+API 镜像已包含预览生成环境：LibreOffice Impress、PyMuPDF、Pillow、中文字体和 `/app/scripts/export-previews.py`。容器内 `PROJECT_ROOT=/app`、`PYTHON_BIN=/opt/venv/bin/python`，脚本写出的预览图和页数会直接落回 `data/` 挂载目录。
 
-- 已有 `data/materials/preview/<code>/p*.jpg` 可以正常预览；
-- 详情页对没有预览的 PPT 点“立即生成预览”在容器内会失败；
-- 后台上传新 PPT 后的自动预览任务也会失败；
-- Word 预览本来就需要宿主机导入流水线生成。
+- 已有 `data/materials/preview/<code>/p*.jpg` 直接读取，不会重复生成；
+- 没有预览的 PPT 点击“立即生成预览”，API 会在容器内启动脚本，通常 30–120 秒完成；生成期间前端显示进度；
+- 一个任务会占用一部分 CPU 和内存，避免同时点几十份；服务器建议 2C4G 以上；
+- Word 预览不在这里生成，仍由导入流水线处理；后台上传新 Word 后需要另跑导入脚本。
 
-补图请在**宿主机**安装工具后执行脚本，并暂时停 API：
+生成失败时先看这两层：
+
+```bash
+docker compose -f deploy/docker-compose.yml logs -f api
+docker compose -f deploy/docker-compose.yml exec api \
+  /opt/venv/bin/python -c "import pymupdf, PIL; print(pymupdf.__version__)"
+```
+
+`soffice` 是否可用：
+
+```bash
+docker compose -f deploy/docker-compose.yml exec api soffice --version
+```
+
+如果只是临时排障，也可以在**宿主机**补图；容器已内置环境时通常不需要。宿主机脚本需要自己安装工具，并暂时停 API：
 
 ```bash
 sudo apt install -y python3 python3-pip libreoffice-impress \
-  fonts-noto-cjk fonts-windows-metrics poppler-utils
+  fonts-noto-cjk poppler-utils
 python3 -m pip install --break-system-packages pymupdf pillow
 
 cd /srv/ok-ppt
 docker compose -f deploy/docker-compose.yml stop api
 
-# 脚本会读 apps/api/.env；为宿主机脚本单独准备绝对路径（容器不读这个文件）
-# 如果该文件已存在，先备份成 apps/api/.env.host.bak
+# 宿主机脚本读 apps/api/.env；如果该文件已存在，先备份成 apps/api/.env.host.bak
 cat > apps/api/.env <<'EOF'
 STORAGE_MODE=copy
 MATERIALS_ROOT=/srv/ok-ppt/data/materials/ppt
@@ -486,10 +499,6 @@ python3 scripts/export-previews.py --codes PPT00010
 
 docker compose -f deploy/docker-compose.yml start api
 ```
-
-如果只维护现有站点、不新增 PPT，可忽略这一节。
-
-> 如果一定要让容器内“立即生成预览”可用，需要改造 `deploy/Dockerfile.api`：安装 `python3`、PyMuPDF、Pillow、LibreOffice 与中文字体，复制 `scripts/`，设置 `PROJECT_ROOT=/app`、`PYTHON_BIN=python3`，并从 `.dockerignore` 移除 `scripts`；镜像会增加数百 MB。当前仓库默认轻量镜像不包含这些组件。
 
 ---
 
@@ -506,7 +515,7 @@ docker compose -f deploy/docker-compose.yml start api
 | SQLite `database is locked` | API 在跑时执行了迁移，或启动了多个 API 副本；先 `stop`，保持单副本 |
 | 容器写出的文件属主是 root | 容器默认 root；需要宿主机编辑时 `sudo chown -R $USER:$USER data`，不要直接 `chmod 777` |
 | 时间戳 401 | 宿主机/浏览器时间偏差超过 5 分钟；`timedatectl set-ntp true` |
-| 立即生成预览失败 | Docker 镜像不含预览环境，按第 10 节在宿主机执行 |
+| 立即生成预览失败 | 先看 `docker compose logs api`，再进容器验证 `soffice --version` 与 `pymupdf`；仍失败时按第 10 节在宿主机补图 |
 | 中文文件名下载乱码 | 后端已用 RFC 5987；检查外层代理是否改写了 `Content-Disposition` |
 
 常用检查：
@@ -533,6 +542,7 @@ docker compose -f deploy/docker-compose.yml exec api \
 - [ ] HTTPS 域名可访问，`/protected/` 直连返回 404
 - [ ] 游客 / 普通会员 / VIP / 超管四种状态各跑一遍列表、详情、预览、下载
 - [ ] 后台设置、Logo 上传、资料上传、审计日志可用
+- [ ] 选一份没有预览的 PPT 点“立即生成预览”，容器内产出 `p1.jpg` 并回填页数
 - [ ] 数据库、预览图、上传目录已纳入备份
 - [ ] 8080 未对公网开放
 

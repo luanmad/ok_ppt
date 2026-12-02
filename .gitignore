@@ -6,6 +6,8 @@ data/
 .env
 .env.local
 *.log
+# 本机构建的离线镜像包与导出文件不入库
+release/
 .vite/
 coverage/
 .DS_Store

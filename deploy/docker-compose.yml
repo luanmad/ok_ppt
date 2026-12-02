@@ -1,16 +1,18 @@
 # 职业规划资料站 · 一期部署编排（可选）
-# 用法：在仓库根目录执行  docker compose -f deploy/docker-compose.yml up -d --build
+# 用法：加载预构建镜像后  docker compose -f deploy/docker-compose.yml up -d
+#       从源码构建      docker compose -f deploy/docker-compose.yml up -d --build
 # 前置：deploy/.env.production 已按 docs/部署-Ubuntu24.04-Docker.md 或
 #       docs/部署-macOS-Docker-Desktop.md 填好；data/ 目录与资料已就位。
 #
 # 注意：
 # 1) 首次启动前需要初始化数据库与种子数据（见部署文档），本文件只负责常驻服务。
-# 2) 预览图生成依赖 LibreOffice/Office，不在容器内执行；请在宿主机或构建机上跑 scripts/。
+# 2) 预览图生成已内置到 API 镜像（LibreOffice + PyMuPDF + 中文字体）。
 # 3) 资料原件目录以只读方式挂载给 web，避免容器误删源文件。
 # 4) Web 仅绑定 127.0.0.1:8080，正式环境由宿主机 Nginx/Caddy 终止 HTTPS 后反代。
 
 services:
   api:
+    image: okppt-api:20261202
     build:
       context: ..
       dockerfile: deploy/Dockerfile.api
@@ -34,6 +36,7 @@ services:
       - okppt
 
   web:
+    image: okppt-web:20261202
     build:
       context: ..
       dockerfile: deploy/Dockerfile.web

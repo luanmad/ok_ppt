@@ -14,7 +14,7 @@
 2. **Docker Desktop 需要预留磁盘。** 建议至少 60 GB 可用空间（22 GB 数据 + 镜像/构建缓存 + 备份）。
 3. **8080 仅绑定本机回环地址。** `deploy/docker-compose.yml` 使用 `127.0.0.1:8080:80`，浏览器请访问 `http://localhost:8080`；不要用 `http://Mac的局域网IP:8080` 登录。
 4. **登录 Cookie 是 `Secure`。** 本机 `localhost` 可正常使用；如果用局域网 IP 或公网 IP 访问，浏览器会拒绝登录态。需要给别人访问时，请加 HTTPS 反向代理，或改用 Ubuntu 生产部署。
-5. **镜像内没有预览生成环境。** 已有预览图能直接看；详情页“立即生成预览”和后台上传自动预览在容器内不可用，补图需在 Mac 宿主机跑脚本（见第 9 节）。
+5. **预览生成已内置到 API 镜像。** 镜像包含 LibreOffice Impress、PyMuPDF、Pillow、中文字体和预览脚本，详情页“立即生成预览”可在容器内完成；Word 预览仍走导入流水线。Apple Silicon 上建议给 Docker Desktop 至少 8 GB 内存。
 
 ### 架构
 
@@ -289,9 +289,25 @@ ppt.local {
 
 ---
 
-## 9. Mac 宿主机补预览图
+## 9. 预览生成与宿主机补图（可选）
 
-Docker 镜像没有 LibreOffice / Python / 预览脚本，因此容器内“立即生成预览”不可用。已有预览图不受影响；补图在 Mac 上执行：
+API 镜像已内置 LibreOffice Impress、PyMuPDF、Pillow、中文字体和预览脚本，容器内“立即生成预览”可直接使用。已有预览图直接读取；没有预览的 PPT 点击按钮后通常 30–120 秒完成，期间详情页显示进度。
+
+首次使用建议先确认容器内环境：
+
+```bash
+docker compose -f deploy/docker-compose.yml exec api soffice --version
+docker compose -f deploy/docker-compose.yml exec api \
+  /opt/venv/bin/python -c "import pymupdf, PIL; print(pymupdf.__version__)"
+```
+
+如果容器内生成失败，先看 `api` 日志：
+
+```bash
+docker compose -f deploy/docker-compose.yml logs -f api
+```
+
+需要临时排障或在容器外批量补图时，再在 Mac 宿主机安装工具：
 
 ```bash
 brew install --cask libreoffice
@@ -337,8 +353,6 @@ docker compose -f deploy/docker-compose.yml start api
 ```
 
 Word 预览由导入流水线生成，不走这里；新增 Word 需要 WPS/Word 或 LibreOffice 导入流程。
-
-> 如果一定要让容器内“立即生成预览”可用，需要改造 `deploy/Dockerfile.api`：安装 `python3`、PyMuPDF、Pillow、LibreOffice 与中文字体，复制 `scripts/`，设置 `PROJECT_ROOT=/app`、`PYTHON_BIN=python3`，并从 `.dockerignore` 移除 `scripts`。当前默认轻量镜像不含这些组件。
 
 ---
 
@@ -429,7 +443,7 @@ docker builder prune
 | 上传 413 | 先看 `web` 容器内的 `client_max_body_size 120m`；如果前置了 Caddy/Nginx，也要同步调大 |
 | 下载 404 / 0 字节 | `data/materials/ppt` 层级不对，或 `data/materials` 没挂到 `web`；检查 `/data/materials/ppt/<file_key>` |
 | `database is locked` | API 在跑时做迁移，或误开了两个 API；保持单副本，迁移前 `stop` |
-| 立即生成预览失败 | 镜像不含预览环境，按第 9 节在 Mac 宿主机补图 |
+| 立即生成预览失败 | 先看 `docker compose logs api` 和容器内 `soffice --version`；仍失败时按第 9 节在宿主机补图 |
 | 磁盘不足 | `docker system df`、`docker builder prune`；备份移到外接盘/NAS |
 
 常用检查：
@@ -455,5 +469,28 @@ docker compose -f deploy/docker-compose.yml exec api \
 - [ ] 管理员登录、后台设置、Logo 上传、资料上传可用
 - [ ] 游客 / 普通会员 / VIP / 超管四种角色各验证一次
 - [ ] `sqlite3 data/db/app.db ".backup ..."` 备份成功
-- [ ] 明确知道“容器内不能生成新预览”，需要补图时按第 9 节执行
+- [ ] 选一份没有预览的 PPT 点“立即生成预览”，容器内成功产出 `p1.jpg` 并回填页数
 - [ ] 未把 8080 暴露到公网，正式发布改用 Ubuntu + HTTPS 方案
+
+---
+
+## 13. 离线镜像包（Apple 芯片）
+
+如果拿到已经构建好的镜像包，不需要再执行 `--build`，按下面步骤加载：
+
+```bash
+# 1. 确认包内镜像架构是 arm64
+shasum -a 256 -c SHA256SUMS.txt
+docker load -i okppt-images-arm64-20261202.tar.gz
+docker image inspect okppt-api:20261202 --format '{{.Architecture}} {{.Os}}'
+docker image inspect okppt-web:20261202 --format '{{.Architecture}} {{.Os}}'
+# 期望输出均为 arm64 linux
+
+# 2. 镜像已包含 LibreOffice/PyMuPDF/预览脚本，直接启动
+cd ~/ok-ppt
+docker compose -f deploy/docker-compose.yml up -d
+```
+
+`deploy/docker-compose.yml` 已固定 `image: okppt-api:20261202`、`image: okppt-web:20261202`。仓库源码里的这份编排同时保留 `build` 配置，方便重新构建；离线包里的编排只保留 `image`，不包含 `build`。**有镜像包时不要加 `--build`**，否则 Docker 会重新构建并拉取依赖。数据目录、环境变量、迁移步骤仍按第 5～7 节执行。
+
+包内镜像与本次预览改造是同一次构建，`scripts/export-previews.py`、API 环境变量与前端静态文件保持一致；换包时要连 `docker-compose.yml` 一起替换。

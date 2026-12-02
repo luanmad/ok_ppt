@@ -171,13 +171,13 @@ Docker 部署：
 - Ubuntu 24.04 + Docker Compose（正式生产）：[docs/部署-Ubuntu24.04-Docker.md](docs/部署-Ubuntu24.04-Docker.md)
 - macOS + Docker Desktop（本机验收/演示）：[docs/部署-macOS-Docker-Desktop.md](docs/部署-macOS-Docker-Desktop.md)
 
-两套容器方案共用 `deploy/Dockerfile.api`、`deploy/Dockerfile.web`、`deploy/docker-compose.yml`、`deploy/nginx.docker.conf`；`8080` 仅绑定 `127.0.0.1`，正式环境需在前置 Nginx/Caddy 上终止 HTTPS。容器镜像不含 LibreOffice/Python 预览生成环境，已有预览可直接使用，补图需在宿主机执行脚本。
+两套容器方案共用 `deploy/Dockerfile.api`、`deploy/Dockerfile.web`、`deploy/docker-compose.yml`、`deploy/nginx.docker.conf`；`8080` 仅绑定 `127.0.0.1`，正式环境需在前置 Nginx/Caddy 上终止 HTTPS。API 镜像已内置 LibreOffice/PyMuPDF/中文字体与预览脚本，详情页“立即生成预览”可在容器内使用；Word 预览仍由导入流水线生成。
 
 ---
 
 ## 已知限制（一期）
 
-1. **预览覆盖率**：228 / 2,195 份 PPT 已按整本生成全页预览（227 本存量 + 1 本按需验证，共 5,338 张，每本上限 200 页，覆盖最长 120 页的模板）；1,627 份配套 Word 已全部生成整本预览。其余 PPT 详情页有「立即生成预览」按钮，点击后约 10–40 秒完成，后台上传资料也会自动排队；Word 预览由导入流水线生成。若要做全量离线补图，按 `export-previews.py --category` / `--limit` 分批跑，预估 10 秒/本、数百 MB 至 GB 磁盘。
+1. **预览覆盖率**：228 / 2,195 份 PPT 已按整本生成全页预览（227 本存量 + 1 本按需验证，共 5,338 张，每本上限 200 页，覆盖最长 120 页的模板）；1,627 份配套 Word 已全部生成整本预览。其余 PPT 详情页有「立即生成预览」按钮，点击后约 30–120 秒完成，后台上传资料也会自动排队；Word 预览由导入流水线生成。若要做全量离线补图，按 `export-previews.py --category` / `--limit` 分批跑，预估 10 秒/本、数百 MB 至 GB 磁盘。
 2. **邮件**：`SMTP_AUTH_CODE` 未配置时仅回退到控制台输出，生产必须填 163 邮箱授权码。
 3. **个别坏文件**：`PPT01537` 被 Office 判定文件损坏，页数与预览都无法读取，页数显示「待确认」，需替换原件后重跑。
 4. **微信 / QQ 登录**：按钮已置灰，接口返回 501，留待二期。

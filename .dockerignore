@@ -5,8 +5,8 @@ node_modules
 apps/*/dist
 data
 docs
-scripts
 reports
+release
 *.log
 .env
 .env.*
