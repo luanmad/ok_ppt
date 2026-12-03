@@ -398,7 +398,12 @@ export class MaterialsService {
   }
 
   /** 按需生成预览：后台调用本机渲染脚本（LibreOffice 优先，PowerPoint 回退） */
-  async requestPreview(code: string) {
+  async requestPreview(code: string, user?: AuthUser) {
+    // 后台可关闭普通会员手动触发，避免多人并发转换把服务器内存打满
+    const all: any = await this.settings.getAll();
+    if (all.features?.manualPreview === false && !user?.isSuperAdmin) {
+      throw new ForbiddenException('预览图由管理员统一生成，请稍后再来查看');
+    }
     const m = await this.prisma.material.findUnique({
       where: { code },
       include: { pages: { take: 1, select: { pageNo: true } } },

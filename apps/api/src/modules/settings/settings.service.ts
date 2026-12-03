@@ -54,6 +54,8 @@ export const DEFAULT_SETTINGS = {
     preview: true,
     download: true,
     bulkDownload: false,
+    /** 普通会员是否可手动触发预览生成；关闭后仅超管可触发，避免并发转换拖垮服务器 */
+    manualPreview: true,
     wechatLogin: false,
     qqLogin: false,
   },

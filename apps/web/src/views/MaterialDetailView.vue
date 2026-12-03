@@ -47,6 +47,7 @@
               <h3>{{ genError ? '预览生成失败' : generating ? '正在生成预览图' : '预览图正在生成' }}</h3>
               <p v-if="isWord">该 Word 文档的预览图由导入流程生成，请联系站点管理员重新导入。</p>
               <p v-else-if="genError" class="gen-error">{{ genError }}</p>
+              <p v-else-if="!allowManualPreview">这份资料还没有导出预览图，管理员会在后台统一生成，完成后刷新即可查看。</p>
               <p v-else>这份资料还没有导出预览图。系统会在后台自动转码，通常 20–60 秒完成；也可以手动触发一次。</p>
               <div v-if="!isWord && (generating || genError)" class="gen-progress">
                 <div class="gen-track"><i :style="{ width: genProgress + '%' }"></i></div>
@@ -58,7 +59,7 @@
                   <span>已渲染 {{ genDone }} / {{ genTotal }} 页</span>
                 </div>
               </div>
-              <button v-if="!isWord" class="pill primary gen-btn" :disabled="requesting || generating" @click="requestGen">
+              <button v-if="!isWord && allowManualPreview" class="pill primary gen-btn" :disabled="requesting || generating" @click="requestGen">
                 {{ generating ? '正在生成…' : genError ? '重新生成' : '立即生成预览' }}
               </button>
             </div>
@@ -277,6 +278,8 @@ const pages = ref<any[]>([]);
 const current = ref(0);
 const loading = ref(true);
 const isWord = computed(() => detail.value?.ext === '.doc' || detail.value?.ext === '.docx');
+/** 后台可关闭普通会员手动生成预览；超管始终保留入口 */
+const allowManualPreview = computed(() => site.settings?.features?.manualPreview !== false || auth.isAdmin);
 const downloading = ref(false);
 const requesting = ref(false);
 const generating = ref(false);

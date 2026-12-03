@@ -542,6 +542,7 @@ const features = reactive<Record<string, boolean>>({
   preview: true,
   download: true,
   bulkDownload: false,
+  manualPreview: true,
   wechatLogin: false,
   qqLogin: false,
 });
@@ -585,6 +586,7 @@ const featureList = [
   { key: 'preview', label: '分页预览', desc: '关闭后登录用户也无法查看预览图' },
   { key: 'download', label: '原件下载', desc: '关闭后所有下载接口返回「暂未开放」' },
   { key: 'bulkDownload', label: '批量下载', desc: '一期默认关闭，避免整站被一次性打包' },
+  { key: 'manualPreview', label: '会员手动生成预览', desc: '关闭后普通会员看不到「立即生成预览」按钮，仅超管可触发转码' },
   { key: 'wechatLogin', label: '微信登录', desc: '二期 OAuth 能力，保持关闭' },
   { key: 'qqLogin', label: 'QQ 登录', desc: '二期 OAuth 能力，保持关闭' },
 ];

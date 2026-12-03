@@ -93,8 +93,8 @@ export class MaterialsController {
   @Post(':code/preview-request')
   @HttpCode(200)
   @RequirePermissions(P.MATERIAL_PREVIEW)
-  requestPreview(@Param('code') code: string) {
-    return this.materials.requestPreview(code.toUpperCase());
+  requestPreview(@Param('code') code: string, @CurrentUser() user: AuthUser) {
+    return this.materials.requestPreview(code.toUpperCase(), user);
   }
 
   @Get(':code/preview-status')
