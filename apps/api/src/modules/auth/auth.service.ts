@@ -88,16 +88,48 @@ export class AuthService {
 
     const existing = await this.prisma.user.findUnique({ where: { email: dto.email } });
     if (dto.scene === 'register' && existing) throw new ConflictException('该邮箱已注册，请直接登录');
-    if (dto.scene === 'reset' && !existing) throw new BadRequestException('该邮箱尚未注册');
 
-    const { code } = await this.verification.issue(dto.email, dto.scene, ip);
-    const result = await this.mail.sendVerificationCode(dto.email, code, dto.scene);
+    // 找回密码：允许填登录邮箱，也允许填绑定的备用邮箱；验证码发到实际可收信的地址
+    let verifyTarget = dto.email;
+    let sendTarget = dto.email;
+    let viaRecovery = false;
+    if (dto.scene === 'reset') {
+      const user = await this.findResetUser(dto.email);
+      if (!user) throw new BadRequestException('该邮箱尚未注册或未绑定备用邮箱');
+      verifyTarget = user.email;
+      if (user.recoveryEmail) {
+        sendTarget = user.recoveryEmail;
+        viaRecovery = true;
+      }
+    }
+
+    const { code } = await this.verification.issue(verifyTarget, dto.scene, ip);
+    const result = await this.mail.sendVerificationCode(sendTarget, code, dto.scene);
     return {
       expiresIn: 300,
       delivered: result.delivered,
+      viaRecovery,
+      sentTo: viaRecovery ? this.maskEmail(sendTarget) : undefined,
       // 仅开发环境回传明文验证码
       devCode: envBool('CAPTCHA_DEBUG', false) ? code : undefined,
     };
+  }
+
+  /** 找回密码时按登录邮箱或备用邮箱定位账号 */
+  private findResetUser(identifier: string) {
+    const key = (identifier || '').trim().toLowerCase();
+    if (!key) return Promise.resolve(null);
+    return this.prisma.user.findFirst({
+      where: { OR: [{ email: key }, { recoveryEmail: key }] },
+    });
+  }
+
+  /** 277093375@qq.com -> 277******@qq.com，用于前端提示，不暴露完整地址 */
+  private maskEmail(email: string) {
+    const [name, domain] = String(email || '').split('@');
+    if (!name || !domain) return email;
+    const visible = name.slice(0, Math.min(3, name.length));
+    return `${visible}${'*'.repeat(Math.max(3, name.length - visible.length))}@${domain}`;
   }
 
   async register(dto: RegisterDto, ip: string, res: Response) {
@@ -233,22 +265,27 @@ export class AuthService {
     await this.rateLimit.consume('email:60s', dto.email, 1, 60, '验证码发送过于频繁');
     await this.rateLimit.consume('email:1h', dto.email, 5, 3600, '该邮箱 1 小时内获取验证码次数过多');
     await this.rateLimit.consume('email:ip', ip || 'unknown', 20, 3600, '当前网络获取验证码次数过多');
-    const user = await this.prisma.user.findUnique({ where: { email: dto.email } });
-    if (!user) throw new BadRequestException('该邮箱尚未注册');
-    const { code } = await this.verification.issue(dto.email, 'reset', ip);
-    const result = await this.mail.sendVerificationCode(dto.email, code, 'reset');
+    const user = await this.findResetUser(dto.email);
+    if (!user) throw new BadRequestException('该邮箱尚未注册或未绑定备用邮箱');
+    const sendTarget = user.recoveryEmail || user.email;
+    const viaRecovery = Boolean(user.recoveryEmail);
+    const { code } = await this.verification.issue(user.email, 'reset', ip);
+    const result = await this.mail.sendVerificationCode(sendTarget, code, 'reset');
     return {
       expiresIn: 300,
       delivered: result.delivered,
+      viaRecovery,
+      sentTo: viaRecovery ? this.maskEmail(sendTarget) : undefined,
       devCode: envBool('CAPTCHA_DEBUG', false) ? code : undefined,
     };
   }
 
   async resetPassword(dto: ResetPasswordDto) {
     this.assertPasswordStrength(dto.password);
-    const user = await this.prisma.user.findUnique({ where: { email: dto.email } });
-    if (!user) throw new BadRequestException('该邮箱尚未注册');
-    await this.verification.verifyAndConsume(dto.email, 'reset', dto.code);
+    const user = await this.findResetUser(dto.email);
+    if (!user) throw new BadRequestException('该邮箱尚未注册或未绑定备用邮箱');
+    // 验证码统一按账号登录邮箱作为 key 存储，无论发到登录邮箱还是备用邮箱
+    await this.verification.verifyAndConsume(user.email, 'reset', dto.code);
     const passwordHash = await bcrypt.hash(dto.password, envNumber('BCRYPT_COST', 12));
     await this.prisma.user.update({
       where: { id: user.id },

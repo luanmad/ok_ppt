@@ -69,6 +69,8 @@ npm run dev             # 同时起 API:3000 与 Web:5173
 
 > 忘记超管密码时执行 `npm run admin:reset-password -- --email admin@okppt.local`，会生成一次性临时密码（只打印一次）并强制下次登录修改。
 
+> 超管登录邮箱若是 `admin@okppt.local` 这类占位地址，可绑定真实备用邮箱用于找回密码：`npm run admin:set-recovery-email -- --email admin@okppt.local --recovery 277093375@qq.com`（解绑加 `--clear`）。绑定后找回密码的验证码发到备用邮箱，页面会提示打开该邮箱查看；登录邮箱不变。
+
 > 邮件默认使用 163 SMTP 真实发送，发件邮箱与授权码可在超管后台修改；授权码 AES-256-GCM 加密落库。`MAIL_DEV_FALLBACK=true` 且未配置授权码时，验证码才会回退打印到 API 控制台。
 
 ---
@@ -83,6 +85,7 @@ npm run dev             # 同时起 API:3000 与 Web:5173
 | `npm run db:migrate` | `prisma migrate deploy` |
 | `npm run db:seed` / `db:reset` | 种子数据 / 重建库（首次 seed 后清空 `.env` 初始密码） |
 | `npm run admin:reset-password -- --email <账号>` | 生成超管一次性临时密码，强制下次登录改密 |
+| `npm run admin:set-recovery-email -- --email <账号> --recovery <邮箱>` | 绑定/解绑（`--clear`）找回密码备用邮箱 |
 | `npm run import:catalog` | 导入资料目录（可重复执行，按 code 幂等） |
 | `npm run preview:ppt -- --limit 200 --pages 5` | 旧版：每本只导出前几页（已不再用于正式预览） |
 | `python scripts/sync-slide-counts.py` | 回填真实页数；`--ext .ppt` 只处理老格式，`--codes` 指定资料 |

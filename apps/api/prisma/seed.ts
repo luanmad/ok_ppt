@@ -86,6 +86,16 @@ async function main() {
     console.log(`超级管理员已存在：${adminEmail}（不会重置密码，如需重置请执行 npm run admin:reset-password）`);
   }
 
+  // 备用邮箱：登录邮箱为本地占位地址时，找回密码的验证码发到这里
+  const adminRecovery = (process.env.ADMIN_RECOVERY_EMAIL || '').trim().toLowerCase();
+  if (adminRecovery && adminRecovery !== admin.recoveryEmail) {
+    admin = await prisma.user.update({
+      where: { id: admin.id },
+      data: { recoveryEmail: adminRecovery },
+    });
+    console.log(`已为超级管理员绑定找回密码备用邮箱：${adminRecovery}`);
+  }
+
   const roles = await prisma.role.findMany();
   const roleMap = new Map(roles.map((r) => [r.code, r.id]));
   await prisma.userRole.deleteMany({ where: { userId: admin.id } });

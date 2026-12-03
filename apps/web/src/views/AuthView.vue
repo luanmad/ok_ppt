@@ -197,7 +197,8 @@
           <form v-else class="form" @submit.prevent="doReset">
             <label class="field">
               <span class="label">注册邮箱</span>
-              <input v-model.trim="resetForm.email" type="email" placeholder="请输入注册时使用的邮箱" />
+              <input v-model.trim="resetForm.email" type="email" placeholder="请输入注册邮箱或备用邮箱" />
+              <span class="field-hint">支持填登录邮箱或已绑定的备用邮箱，验证码会发到可收信的那个邮箱。</span>
             </label>
             <div class="field">
               <span class="label">图形验证码</span>
@@ -217,6 +218,7 @@
                   {{ countdown > 0 ? `${countdown}s 后重发` : sending ? '发送中…' : '获取验证码' }}
                 </button>
               </div>
+              <span v-if="resetHint" class="field-hint hint-ok">{{ resetHint }}</span>
             </div>
             <label class="field">
               <span class="label">新密码</span>
@@ -259,6 +261,7 @@ const tab = ref<Tab>('login');
 const busy = ref(false);
 const sending = ref(false);
 const countdown = ref(0);
+const resetHint = ref('');
 const agreed = ref(false);
 
 const captcha = reactive<{ id: string; svgDataUrl: string; code?: string; error?: string }>({
@@ -291,7 +294,7 @@ const tabDesc = computed(() =>
   ({
     login: '登录后即可查看每份资料的分页预览',
     register: `免费注册即送积分，可预览${previewScope.value}并按积分下载`,
-    reset: '通过注册邮箱验证身份，重设新密码',
+    reset: '通过注册邮箱或已绑定的备用邮箱验证身份，重设新密码',
   }[tab.value]),
 );
 
@@ -351,9 +354,20 @@ async function sendCode(scene: 'register' | 'reset') {
   sending.value = true;
   try {
     const r = await api.sendCode({ email, scene, captchaCode: code, captchaId: captcha.id });
-    ElMessage.success(r.devCode ? `验证码已生成（开发环境）：${r.devCode}` : '验证码已发送，请查收邮箱');
+    if (scene === 'reset') resetHint.value = '';
+    if (r.viaRecovery) {
+      const hint = `验证码已发送至备用邮箱 ${r.sentTo}，请打开该邮箱查看（注意垃圾邮件）`;
+      ElMessage.success(r.devCode ? `${hint}｜开发环境验证码：${r.devCode}` : hint);
+      if (scene === 'reset') resetHint.value = hint;
+    } else if (r.devCode) {
+      ElMessage.success(`验证码已生成（开发环境）：${r.devCode}`);
+    } else {
+      ElMessage.success('验证码已发送，请查收邮箱');
+      if (scene === 'reset') resetHint.value = '验证码已发送，请查收注册邮箱。';
+    }
     startCountdown();
   } catch (e: any) {
+    if (scene === 'reset') resetHint.value = '';
     ElMessage.error(errorMessage(e, '验证码发送失败'));
   } finally {
     sending.value = false;
@@ -671,6 +685,14 @@ onMounted(async () => {
   font-size: 12px;
   color: var(--ink-2);
   font-weight: 500;
+}
+.field-hint {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+.field-hint.hint-ok {
+  color: #1a7f45;
 }
 .field input {
   height: 48px;

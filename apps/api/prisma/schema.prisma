@@ -21,6 +21,8 @@ model User {
   nickname     String?         @unique
   status       String    @default("active") // active | disabled
   vipExpireAt  DateTime? @map("vip_expire_at")
+  // 找回密码备用邮箱：登录邮箱不可用（如超管使用本地占位邮箱）时，验证码发到这里
+  recoveryEmail String?  @unique @map("recovery_email")
   downloadDisabled     Boolean   @default(false) @map("download_disabled")
   downloadDisabledReason String? @map("download_disabled_reason")
   downloadDisabledAt   DateTime? @map("download_disabled_at")
