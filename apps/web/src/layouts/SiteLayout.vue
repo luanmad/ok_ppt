@@ -49,6 +49,7 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item @click="router.push('/me')">我的资料</el-dropdown-item>
+                <el-dropdown-item @click="router.push('/change-password')">修改密码</el-dropdown-item>
                 <el-dropdown-item v-if="auth.isAdmin" @click="router.push('/admin')">后台管理</el-dropdown-item>
                 <el-dropdown-item divided @click="onLogout">退出登录</el-dropdown-item>
               </el-dropdown-menu>

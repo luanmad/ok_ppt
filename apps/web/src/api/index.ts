@@ -117,6 +117,9 @@ export const api = {
 
   me: () => http.get<{ data: any }>('/auth/me').then((r) => r.data.data),
 
+  changePassword: (payload: { currentPassword: string; password: string }) =>
+    http.post<{ data: { ok: boolean } }>('/auth/change-password', payload).then((r) => r.data.data),
+
   requestReset: (payload: any) => http.post<{ data: any }>('/auth/password/request', payload).then((r) => r.data.data),
 
   resetPassword: (payload: any) => http.post('/auth/password/reset', payload).then((r) => r.data.data),

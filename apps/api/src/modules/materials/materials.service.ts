@@ -161,7 +161,8 @@ export class MaterialsService {
       hasPreview,
       canPreview,
       docVipOnly: false,
-      coverUrl: canPreview && hasPreview ? `/api/materials/${m.code}/pages/1` : null,
+      // 封面（第 1 页）对游客公开；逐页预览仍需要登录与预览权限
+      coverUrl: hasPreview ? `/api/materials/${m.code}/cover` : null,
     };
   }
 
@@ -233,6 +234,7 @@ export class MaterialsService {
       isFavorite,
       locked: !canPreview,
       docVipOnly: false,
+      coverUrl: hasPreview ? `/api/materials/${m.code}/cover` : null,
       pages: visiblePages.map((p) => ({
         pageNo: p.pageNo,
         url: `/api/materials/${m.code}/pages/${p.pageNo}`,
@@ -253,6 +255,23 @@ export class MaterialsService {
           }
         : null,
     };
+  }
+
+  /**
+   * 公开封面图：只返回第 1 页，供未登录用户浏览列表与详情时识别资料。
+   * 不校验预览权限、不计预览次数，按 IP 限流防止批量抓取。
+   */
+  async cover(code: string, ip: string) {
+    await this.rateLimit.consume('cover:ip', ip || 'unknown', 900, 60, '封面请求过于频繁');
+    const m = await this.prisma.material.findUnique({
+      where: { code },
+      include: { pages: { where: { pageNo: 1 }, take: 1 } },
+    });
+    if (!m || m.status !== 'enabled') throw new NotFoundException('资料不存在或已下架');
+    const pageRow = m.pages[0];
+    if (!pageRow) throw new NotFoundException('该资料暂无封面图');
+    if (!this.storage.previewExists(pageRow.imageKey)) throw new NotFoundException('该资料暂无封面图');
+    return { absPath: this.storage.readPreview(pageRow.imageKey), imageKey: pageRow.imageKey };
   }
 
   async page(code: string, pageNo: number, user: AuthUser, ip: string) {

@@ -19,6 +19,7 @@ export interface AuthUser {
   referralCode: string | null;
   vipExpireAt: Date | null;
   status: string;
+  mustChangePassword?: boolean;
 }
 
 export const CurrentUser = createParamDecorator((_data: unknown, ctx: ExecutionContext): AuthUser => {

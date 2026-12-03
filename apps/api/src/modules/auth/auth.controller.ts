@@ -14,6 +14,7 @@ import { getIp } from '../../common/utils';
 import { CurrentUser, Public } from '../../common/decorators';
 import { AuthService, REFRESH_COOKIE } from './auth.service';
 import {
+  ChangePasswordDto,
   LoginDto,
   RegisterDto,
   ResetPasswordDto,
@@ -84,6 +85,13 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: any) {
     return this.auth.me(user);
+  }
+
+  /** 登录后自助改密；初始密码未修改前仅本接口与 /me、/logout 可用 */
+  @Post('change-password')
+  @HttpCode(200)
+  changePassword(@Body() dto: ChangePasswordDto, @CurrentUser() user: any) {
+    return this.auth.changePassword(user.id, dto.currentPassword, dto.password);
   }
 
   /** 微信 / QQ 登录为二期能力（P4），一期仅保留入口开关位 */

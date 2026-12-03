@@ -250,7 +250,26 @@ export class AuthService {
     if (!user) throw new BadRequestException('该邮箱尚未注册');
     await this.verification.verifyAndConsume(dto.email, 'reset', dto.code);
     const passwordHash = await bcrypt.hash(dto.password, envNumber('BCRYPT_COST', 12));
-    await this.prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash, mustChangePassword: false },
+    });
+    return { ok: true };
+  }
+
+  /** 登录后自助改密；初始密码 / 后台重置后的首次改密也走这里 */
+  async changePassword(userId: number, currentPassword: string, newPassword: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('账号不存在');
+    const ok = await bcrypt.compare(currentPassword || '', user.passwordHash);
+    if (!ok) throw new BadRequestException('当前密码不正确');
+    if (currentPassword === newPassword) throw new BadRequestException('新密码不能与当前密码相同');
+    this.assertPasswordStrength(newPassword);
+    const passwordHash = await bcrypt.hash(newPassword, envNumber('BCRYPT_COST', 12));
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash, mustChangePassword: false },
+    });
     return { ok: true };
   }
 

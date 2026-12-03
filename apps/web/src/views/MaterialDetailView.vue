@@ -65,7 +65,8 @@
 
             <div v-else class="locked">
               <div class="mock">
-                <div class="mock-slide">
+                <img v-if="detail.coverUrl" :src="detail.coverUrl" alt="" class="mock-cover" />
+                <div v-else class="mock-slide">
                   <div class="mock-head">
                     <span class="mock-kicker">CAREER PLANNING</span>
                     <span class="mock-year num">2025</span>
@@ -765,6 +766,13 @@ onUnmounted(stopPoll);
   inset: 0;
   filter: blur(6px) saturate(0.9);
   opacity: 0.75;
+}
+.mock-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  display: block;
 }
 .mock-slide {
   position: absolute;

@@ -18,6 +18,7 @@
     "db:migrate": "npm --workspace apps/api run db:migrate",
     "db:seed": "npm --workspace apps/api run db:seed",
     "db:reset": "npm --workspace apps/api run db:reset",
+    "admin:reset-password": "npm --workspace apps/api run admin:reset-password --",
     "import:catalog": "node scripts/import-catalog.mjs",
     "preview:ppt": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/generate-previews.ps1",
     "preview:cover": "node scripts/attach-template-previews.mjs",

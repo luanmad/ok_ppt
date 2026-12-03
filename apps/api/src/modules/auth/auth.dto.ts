@@ -83,8 +83,7 @@ export class LoginDto {
   captchaCode?: string;
 }
 
-export class ResetPasswordRequestDto {
-  @Transform(trimLower)
+export class ResetPasswordRequestDto {  @Transform(trimLower)
   @IsEmail()
   email: string;
 
@@ -107,6 +106,19 @@ export class ResetPasswordDto {
 
   @IsString()
   @MinLength(8)
+  @MaxLength(64)
+  password: string;
+}
+
+/** 已登录用户自助改密（初始密码强制修改走这里） */
+export class ChangePasswordDto {
+  @IsString()
+  @MinLength(1, { message: '请输入当前密码' })
+  @MaxLength(64)
+  currentPassword: string;
+
+  @IsString()
+  @MinLength(8, { message: '新密码至少 8 位' })
   @MaxLength(64)
   password: string;
 }

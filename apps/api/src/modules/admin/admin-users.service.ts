@@ -113,6 +113,7 @@ export class AdminUsersService {
           phone: dto.phone || null,
           nickname,
           passwordHash,
+          mustChangePassword: true,
           status: 'active',
         },
       });
@@ -225,11 +226,13 @@ export class AdminUsersService {
     return account;
   }
 
-  async setPassword(id: number, password: string, adminId: number, ip: string) {    const user = await this.prisma.user.findUnique({ where: { id } });
+  async setPassword(id: number, password: string, adminId: number, ip: string) {
+    const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('用户不存在');
     if (password.length < 8) throw new BadRequestException('密码至少 8 位');
     const passwordHash = await bcrypt.hash(password, envNumber('BCRYPT_COST', 12));
-    await this.prisma.user.update({ where: { id }, data: { passwordHash } });
+    // 后台重置的是临时密码，要求用户下次登录自行修改
+    await this.prisma.user.update({ where: { id }, data: { passwordHash, mustChangePassword: true } });
     await this.audit.log({ adminId, action: 'user:reset-password', target: `user#${id}`, ip });
     return { ok: true };
   }

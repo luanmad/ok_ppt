@@ -13,6 +13,12 @@ const router = createRouter({
         { path: '', name: 'home', component: () => import('@/views/HomeView.vue') },
         { path: 'material/:code', name: 'material', component: () => import('@/views/MaterialDetailView.vue') },
         { path: 'me', name: 'me', component: () => import('@/views/UserCenterView.vue'), meta: { requiresAuth: true } },
+        {
+          path: 'change-password',
+          name: 'change-password',
+          component: () => import('@/views/ChangePasswordView.vue'),
+          meta: { requiresAuth: true },
+        },
       ],
     },
     { path: '/login', name: 'login', component: () => import('@/views/AuthView.vue') },
@@ -38,6 +44,10 @@ router.beforeEach(async (to) => {
   if (!auth.loaded) await auth.fetchMe();
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
     return { name: 'login', query: { redirect: to.fullPath } };
+  }
+  // 初始密码 / 后台重置的临时密码：未改密前只能停留在改密页
+  if (auth.isLoggedIn && auth.user?.mustChangePassword && to.name !== 'change-password') {
+    return { name: 'change-password', query: { forced: '1', redirect: to.fullPath } };
   }
   if (to.meta.requiresAdmin && !auth.isAdmin) {
     return auth.isLoggedIn ? { name: 'home' } : { name: 'login', query: { redirect: to.fullPath } };

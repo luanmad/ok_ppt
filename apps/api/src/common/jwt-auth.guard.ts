@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
@@ -31,6 +31,7 @@ export function buildUserContext(user: any): AuthUser {
     referralCode: user.referralCode ?? null,
     vipExpireAt: user.vipExpireAt ?? null,
     status: user.status,
+    mustChangePassword: !!user.mustChangePassword,
   };
 }
 
@@ -81,7 +82,28 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('账号不存在或已被禁用');
     }
     req.user = buildUserContext(user);
+    // 初始密码 / 后台重置密码后，必须先改密；仅放行改密、登出、刷新与站点基础信息
+    if (!isPublic && user.mustChangePassword && !this.canUseInitialPassword(req.originalUrl || req.url)) {
+      throw new ForbiddenException('初始密码仅用于首次登录，请先修改密码');
+    }
     return true;
+  }
+
+  /** 未改密时允许访问的白名单（改密页自身依赖的接口） */
+  private canUseInitialPassword(url: string) {
+    const p = url.split('?')[0];
+    if (
+      p === '/api/auth/me' ||
+      p === '/api/auth/change-password' ||
+      p === '/api/auth/logout' ||
+      p === '/api/auth/refresh' ||
+      p === '/api/site'
+    ) {
+      return true;
+    }
+    // 列表封面图属于公开资源，避免未改密用户看到满屏破图
+    if (p.startsWith('/api/materials/') && p.endsWith('/cover')) return true;
+    return false;
   }
 
   private extractToken(req: Request): string | null {

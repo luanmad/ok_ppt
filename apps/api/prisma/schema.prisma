@@ -16,6 +16,8 @@ model User {
   email        String    @unique
   phone        String?   @unique
   passwordHash String    @map("password_hash")
+  // 初始密码/后台重置密码后置为 true，登录后必须先改密才能访问其他接口
+  mustChangePassword Boolean @default(false) @map("must_change_password")
   nickname     String?         @unique
   status       String    @default("active") // active | disabled
   vipExpireAt  DateTime? @map("vip_expire_at")

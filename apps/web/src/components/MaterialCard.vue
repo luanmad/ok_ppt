@@ -7,15 +7,13 @@
         <span v-if="!item.hasPreview" class="ph-tip">暂无预览图</span>
       </div>
 
-      <div v-if="!item.canPreview" class="mask">
-        <span class="lock">
-          <svg viewBox="0 0 24 24" width="15" height="15">
-            <rect x="4.5" y="10.5" width="15" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7" />
-            <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.7" />
-          </svg>
-          {{ item.hasPreview ? '登录后查看预览' : '登录后查看详情' }}
-        </span>
-      </div>
+      <span v-if="!item.canPreview && item.hasPreview" class="lock-badge">
+        <svg viewBox="0 0 24 24" width="12" height="12">
+          <rect x="4.5" y="10.5" width="15" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+          <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+        </svg>
+        登录后看全本
+      </span>
 
       <span v-if="item.pageCount > 0" class="pages num">共 {{ item.pageCount }} 页</span>
     </div>
@@ -105,26 +103,22 @@ defineProps<{ item: MaterialItem }>();
   align-items: center;
   backdrop-filter: blur(6px);
 }
-.mask {
+.lock-badge {
   position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgba(247, 250, 255, 0.55);
-  backdrop-filter: blur(9px);
-}
-.lock {
+  top: 10px;
+  right: 10px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 14px;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.92);
   color: var(--brand-deep);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  box-shadow: 0 10px 24px -14px rgba(1, 22, 69, 0.5);
+  box-shadow: 0 8px 18px -12px rgba(1, 22, 69, 0.55);
+  backdrop-filter: blur(4px);
 }
 .body {
   padding: 16px 18px 18px;

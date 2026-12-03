@@ -87,6 +87,8 @@
 - `downloadDisabled Boolean`：是否冻结下载。
 - `downloadDisabledReason / downloadDisabledAt`：冻结原因与时间。
 - `status`：`active | disabled`。
+- `mustChangePassword Boolean @default(false)`：初始密码或后台重置后的临时密码标记；为 true 时只放行改密相关接口。
+- `passwordHash`：bcrypt 哈希，永不存明文。
 
 ### `point_transactions`
 
@@ -122,10 +124,13 @@
 | 方法 | 路径 | 关键返回/入参 |
 | --- | --- | --- |
 | GET | `/api/site` | `settings.points` 含 `inviteEnabled / inviteTitle / inviteDesc / inviterBonus / inviteeBonus`，不含 `referralCode`；`registerPromo` 含 `active/claimed/remaining` |
-| GET | `/api/materials` | 游客 `canPreview=false`、`coverUrl=null` |
-| GET | `/api/materials/:code` | `downloadMode / downloadCost / pointsBalance / previewLimit / previewTotal / lockedPreviewPages / locked` |
+| GET | `/api/materials` | 所有角色均返回 `coverUrl`（指向公开封面）；游客 `canPreview=false` |
+| GET | `/api/materials/:code` | `coverUrl / downloadMode / downloadCost / pointsBalance / previewLimit / previewTotal / lockedPreviewPages / locked` |
+| GET | `/api/materials/:code/cover` | 公开，返回第 1 页 image/jpeg；缓存 1 天，按 IP 限流，不计预览次数 |
+| GET | `/api/materials/:code/pages/:pageNo` | 需登录 + `material:preview`；游客 401 |
 | POST | `/api/auth/register` | `nickname` 必填唯一，`inviteCode?`，`code`，`captchaId`，`captchaCode` |
-| GET | `/api/auth/me` | 登录态返回 `points / referralCode / inviteCount / checkIn / vipDaysLeft` |
+| POST | `/api/auth/change-password` | `currentPassword / password`；清除 `mustChangePassword` |
+| GET | `/api/auth/me` | 登录态返回 `points / referralCode / inviteCount / checkIn / vipDaysLeft / mustChangePassword` |
 | GET | `/api/me/points` | 余额、邀请码、邀请人数、签到状态、`config`、最近 20 条流水 |
 | POST | `/api/me/check-in` | 当天签到；重复 400 |
 | POST | `/api/materials/:code/download` | 返回 `url / expiresAt / expiresIn / pointCost / pointsBalance / downloadMode` |
@@ -155,6 +160,7 @@
 | 签到关闭 | 400 | `每日签到暂未开放` |
 | 下载被冻结 | 403 | `下载功能已被管理员冻结，请联系客服` |
 | 批量下载无权限 | 403 | `当前账号不支持批量下载` |
+| 初始密码未修改 | 403 | `初始密码仅用于首次登录，请先修改密码` |
 
 ## 5. 实现不变量
 
@@ -168,6 +174,9 @@
 8. `buildUserContext()` 每次请求都按 `vipExpireAt` 过滤 VIP 角色与权限；不要缓存过期 VIP 权限。
 9. `DownloadUsage` 的日/月计数必须用 `updateMany where count < limit` 原子占用。
 10. 后台 `AdminSettingsView.save()` 会整体 PUT `points`；新增字段必须同步初始化到前端响应式对象，否则会被默认值覆盖。
+11. 封面必须走独立的公开接口（只第 1 页）；不要为了“游客看封面”把 `pages/:pageNo` 的 `@RequirePermissions(P.MATERIAL_PREVIEW)` 去掉。
+12. `mustChangePassword=true` 时，鉴权守卫必须放行 `/auth/me`、`/auth/change-password`、`/auth/logout`、`/auth/refresh`、`/site` 和 `/materials/:code/cover`，其余接口 403。
+13. `.env` 的 `ADMIN_INIT_PASSWORD` 只能用于首次 seed，seed 成功后必须清空；不能把明文密码当作长期配置。
 
 ## 6. 源码索引
 
@@ -179,7 +188,8 @@
 | VIP/角色生效判定 | `apps/api/src/common/jwt-auth.guard.ts` |
 | 角色权限码 | `apps/api/src/common/permissions.ts` |
 | 下载配额 | `apps/api/src/modules/materials/download-quota.service.ts` |
-| 预览/下载模式/详情字段 | `apps/api/src/modules/materials/materials.service.ts` |
+| 预览/下载模式/详情字段、公开封面 | `apps/api/src/modules/materials/materials.service.ts`、`materials.controller.ts` |
+| 改密、密码强度、初始密码强制改密 | `apps/api/src/modules/auth/auth.service.ts`、`common/jwt-auth.guard.ts`、`prisma/seed.ts` |
 | 后台 VIP 发放与积分调整 | `apps/api/src/modules/admin/admin-users.service.ts` |
 | 数据表 | `apps/api/prisma/schema.prisma` |
 | 前台登录/邀请展示 | `apps/web/src/views/AuthView.vue`、`HomeView.vue`、`UserCenterView.vue` |

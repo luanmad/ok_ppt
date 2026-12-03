@@ -52,6 +52,22 @@ export class MaterialsController {
     return this.materials.detail(code.toUpperCase(), user);
   }
 
+  /** 公开封面（第 1 页），游客可见；逐页预览仍需登录 */
+  @Public()
+  @Get(':code/cover')
+  async cover(@Param('code') code: string, @Req() req: Request, @Res() res: Response) {
+    const result = await this.materials.cover(code.toUpperCase(), getIp(req));
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (envBool('ACCEL_REDIRECT', false)) {
+      res.setHeader('X-Accel-Redirect', this.storage.accelPreviewUri(result.imageKey));
+      res.end();
+      return;
+    }
+    res.sendFile(result.absPath);
+  }
+
   /** 分页预览图：登录 + 普通会员权限；Cookie 或 Bearer 均可 */
   @Get(':code/pages/:pageNo')
   @RequirePermissions(P.MATERIAL_PREVIEW)

@@ -366,14 +366,19 @@ async function doLogin() {
   if (!requireCaptcha(loginForm.captchaCode)) return;
   busy.value = true;
   try {
-    await auth.login({
+    const r = await auth.login({
       account: loginForm.account,
       password: loginForm.password,
       captchaId: captcha.id,
       captchaCode: loginForm.captchaCode,
     });
-    ElMessage.success('登录成功');
     const redirect = route.query.redirect as string | undefined;
+    if (r.user?.mustChangePassword) {
+      ElMessage.warning('当前为初始/临时密码，请先修改密码');
+      router.replace({ name: 'change-password', query: { forced: '1', redirect } });
+      return;
+    }
+    ElMessage.success('登录成功');
     if (redirect) router.push(redirect);
     else router.push(auth.isAdmin ? '/admin' : '/');
   } catch (e: any) {

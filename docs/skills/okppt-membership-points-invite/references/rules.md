@@ -17,7 +17,8 @@
 ### 游客（未登录）
 
 - 可访问资料列表与详情元信息。
-- `canPreview=false`、`previewRegister` 不可用、列表封面 `coverUrl=null`、详情 `pages=[]`、`locked=true`。
+- 列表与详情都能看到第 1 页封面图（公开接口 `GET /api/materials/:code/cover`），但 `canPreview=false`、详情 `pages=[]`、`locked=true`，`pages/:pageNo` 返回 401。
+- 封面不计预览次数、不算会员预览额度；抓取受 IP 限流约束。
 - 不可下载，不可收藏，不可查看下载记录。
 - `/api/site` 不返回任何人的 `referralCode`。
 
@@ -193,3 +194,7 @@ cost = roundPoints(max(minCost, charged))
 10. 日配额用尽：429 `DOWNLOAD_DAILY_LIMIT`；月配额用尽：429 `DOWNLOAD_MONTHLY_LIMIT`。
 11. 推广活动前 N 名：到账 `registerBonus + promoBonus`；第 N+1 名只到账 `registerBonus`。
 12. 全站 `previewLimit=10`：登录用户详情只返回前 10 页；第 11 页 403；游客仍无预览。
+13. 游客首页卡片有真实封面，`GET /api/materials/:code/cover` 200；同一资料 `GET /api/materials/:code/pages/1` 401。
+14. 超管首次 seed 后 `.env` 中无明文密码；用初始密码登录被跳到 `/change-password`，访问 `/admin/settings` 被重定向回改密页。
+15. 完成改密后可正常进入后台；`/auth/me` 的 `mustChangePassword` 变为 false，旧临时密码不能再登录。
+16. 后台给某用户重置密码后，该用户下次登录同样进入强制改密页。
