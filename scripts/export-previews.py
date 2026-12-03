@@ -275,6 +275,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--codes', default='')
     ap.add_argument('--covered', action='store_true')
+    ap.add_argument('--missing', action='store_true', help='只处理还没有任何预览页的资料')
+    ap.add_argument('--shard', default='', help='分片，如 0/3：按编号取模，便于多进程并行')
     ap.add_argument('--category', type=int, default=0)
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--width', type=int, default=1600)
@@ -295,6 +297,8 @@ def main():
     if args.covered:
         # 只处理“已经有一页以上预览图”的老资料，避免把全库无图资料一起排队
         where.append('EXISTS (SELECT 1 FROM material_pages mp WHERE mp.material_id = materials.id)')
+    if args.missing:
+        where.append('NOT EXISTS (SELECT 1 FROM material_pages mp WHERE mp.material_id = materials.id)')
     if args.category:
         where.append('category_id = ?')
         params.append(args.category)
@@ -305,6 +309,17 @@ def main():
     rows = conn.execute(sql, params).fetchall()
     if args.limit:
         rows = rows[: args.limit]
+    if args.shard:
+        # 按编号数字取模分片，多个进程各自取模，互不重叠、可断点续跑
+        try:
+            idx_s, cnt_s = args.shard.split('/')
+            idx, cnt = int(idx_s), int(cnt_s)
+            if cnt < 1 or not (0 <= idx < cnt):
+                raise ValueError
+        except ValueError:
+            print('--shard 格式应为 i/n，例如 0/3')
+            return 2
+        rows = [r for r in rows if int(''.join(ch for ch in r['code'] if ch.isdigit()) or 0) % cnt == idx]
 
     total = len(rows)
     print(f'待处理 {total} 本，宽度 {args.width}px，最多 {args.max_pages} 页')
