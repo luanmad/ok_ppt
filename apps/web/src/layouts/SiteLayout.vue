@@ -114,6 +114,16 @@
         <div class="ft-col">
           <h4>联系我们</h4>
           <span class="ft-link">{{ site.settings?.vipContact || '有问题请联系站点管理员' }}</span>
+          <a
+            v-if="site.settings?.vipQrUrl"
+            class="ft-qr"
+            :href="site.settings.vipQrUrl"
+            target="_blank"
+            rel="noopener"
+          >
+            <img :src="site.settings.vipQrUrl" alt="扫码联系管理员开通 VIP" loading="lazy" />
+            <span>扫码联系管理员</span>
+          </a>
         </div>
       </div>
       <div class="container ft-bottom">
@@ -379,6 +389,26 @@ async function onLogout() {
 }
 .ft-link:hover {
   color: var(--brand);
+}
+.ft-qr {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  margin-top: 4px;
+}
+.ft-qr img {
+  width: 92px;
+  height: 92px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  object-fit: contain;
+}
+.ft-qr span {
+  font-size: 11.5px;
+  color: var(--ink-3);
 }
 .ft-bottom {
   border-top: 1px solid var(--line);
