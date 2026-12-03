@@ -173,7 +173,11 @@
 
             <label class="agree">
               <input v-model="agreed" type="checkbox" />
-              <span>我已阅读并同意《资料使用说明》，仅用于个人学习，不对外分发</span>
+              <span>
+                我已阅读并同意
+                <a href="/terms" target="_blank" rel="noopener" class="agree-link" @click.stop>《资料使用说明》</a>
+                ，仅用于个人学习，不对外分发
+              </span>
             </label>
 
             <button class="pill primary submit" type="submit" :disabled="busy">
@@ -255,7 +259,7 @@ const tab = ref<Tab>('login');
 const busy = ref(false);
 const sending = ref(false);
 const countdown = ref(0);
-const agreed = ref(true);
+const agreed = ref(false);
 
 const captcha = reactive<{ id: string; svgDataUrl: string; code?: string; error?: string }>({
   id: '',
@@ -789,6 +793,15 @@ onMounted(async () => {
 .agree input {
   margin-top: 2px;
   accent-color: var(--brand);
+}
+.agree-link {
+  color: var(--brand);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.agree-link:hover {
+  color: var(--brand-deep);
 }
 .after-tip {
   margin: 0;

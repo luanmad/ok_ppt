@@ -106,6 +106,7 @@
         </div>
         <div class="ft-col">
           <h4>说明</h4>
+          <RouterLink to="/terms" class="ft-link">资料使用说明</RouterLink>
           <span class="ft-link">资料仅供学习参考</span>
           <span class="ft-link">禁止倒卖与二次分发</span>
           <span class="ft-link">VIP 权限由管理员发放</span>

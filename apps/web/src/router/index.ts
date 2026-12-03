@@ -12,6 +12,7 @@ const router = createRouter({
       children: [
         { path: '', name: 'home', component: () => import('@/views/HomeView.vue') },
         { path: 'material/:code', name: 'material', component: () => import('@/views/MaterialDetailView.vue') },
+        { path: 'terms', name: 'terms', component: () => import('@/views/TermsView.vue') },
         { path: 'me', name: 'me', component: () => import('@/views/UserCenterView.vue'), meta: { requiresAuth: true } },
         {
           path: 'change-password',
@@ -37,6 +38,11 @@ const router = createRouter({
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
+  scrollBehavior(to, _from, savedPosition) {
+    if (to.hash) return { el: to.hash, top: 96, behavior: 'smooth' };
+    if (savedPosition) return savedPosition;
+    return { top: 0 };
+  },
 });
 
 router.beforeEach(async (to) => {

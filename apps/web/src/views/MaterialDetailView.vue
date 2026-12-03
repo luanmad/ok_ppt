@@ -132,6 +132,7 @@
           </div>
           <p class="disclaimer">
             本站资料均来源于公开渠道整理，仅供学习与参考，请勿用于商业倒卖或二次分发。下载后请在 24 小时内自行删除。
+            <a href="/terms" target="_blank" rel="noopener" class="disclaimer-link">查看《资料使用说明》</a>
           </p>
         </div>
       </div>
@@ -1181,6 +1182,12 @@ onUnmounted(stopPoll);
   font-size: 11.5px;
   color: var(--ink-3);
   line-height: 1.8;
+}
+.disclaimer-link {
+  margin-left: 4px;
+  color: var(--brand);
+  font-weight: 600;
+  border-bottom: 1px solid rgba(47, 111, 208, 0.35);
 }
 .tips {
   padding: 20px 22px;
