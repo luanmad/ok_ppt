@@ -15,7 +15,7 @@
 | 组件 | 作用 | 监听 |
 | --- | --- | --- |
 | Nginx | 静态站点、API 反代、`/protected/` 内部转发 | 80 / 443 |
-| okppt-api | NestJS API，systemd 常驻 | `127.0.0.1:3000` |
+| okppt-api | NestJS API，systemd 常驻 | `127.0.0.1:3100` |
 | SQLite | 单文件数据库，WAL 模式 | 无 |
 | LibreOffice | 预览转码子进程，按需拉起 | 无 |
 | Cloudflare | DNS、TLS 终止、WAF、缓存 | 外部 |

@@ -23,7 +23,7 @@
 | 站点域名 | `ppt.okppt.cc` |
 | 应用目录 | `/opt/app/okppt-ppt` |
 | 运行用户 | `okppt`（systemd 服务账号） |
-| API 监听 | `127.0.0.1:3000` |
+| API 监听 | `127.0.0.1:3100` |
 | 数据库 | `/opt/app/okppt-ppt/data/db/app.db`（SQLite WAL） |
 | 原件 | `/opt/app/okppt-ppt/data/materials/ppt` |
 | 预览图 | `/opt/app/okppt-ppt/data/materials/preview` |
@@ -319,7 +319,7 @@ sudo cp deploy/production/okppt-api.service /etc/systemd/system/okppt-api.servic
 sudo systemctl daemon-reload
 sudo systemctl enable --now okppt-api
 sudo systemctl status okppt-api --no-pager
-curl -s http://127.0.0.1:3000/api/site | head -c 200
+curl -s http://127.0.0.1:3100/api/site | head -c 200
 ```
 
 日志：
@@ -406,7 +406,7 @@ sudo ufw reload
 
 ```bash
 # 1. 本机 API
-curl -s http://127.0.0.1:3000/api/site | head -c 300
+curl -s http://127.0.0.1:3100/api/site | head -c 300
 
 # 2. 经 Cloudflare 的站点
 curl -I https://ppt.okppt.cc/
