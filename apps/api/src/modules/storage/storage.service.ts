@@ -139,6 +139,30 @@ export class StorageService implements OnModuleInit {
     return { name, url: `/api/site/brand/${encodeURIComponent(name)}` };
   }
 
+  /** 用户反馈截图：只允许图片，落 uploads/feedback，仅本人与超管可读 */
+  async persistFeedbackImage(tmpPath: string, ext: string) {
+    const dir = path.join(this.uploadRoot, 'feedback');
+    await fsp.mkdir(dir, { recursive: true });
+    const safeExt = ['.png', '.jpg', '.jpeg', '.webp'].includes(ext.toLowerCase()) ? ext.toLowerCase() : '.png';
+    const name = `fb-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 8)}${safeExt}`;
+    const target = path.join(dir, name);
+    try {
+      await fsp.rename(tmpPath, target);
+    } catch {
+      await fsp.copyFile(tmpPath, target);
+      await fsp.unlink(tmpPath).catch(() => undefined);
+    }
+    return `feedback/${name}`;
+  }
+
+  resolveFeedbackImage(imageKey: string) {
+    const clean = String(imageKey || '');
+    if (!/^feedback\/[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp)$/i.test(clean)) throw new NotFoundException('截图不存在');
+    const abs = this.safeJoin(this.uploadRoot, clean);
+    if (!this.exists(abs)) throw new NotFoundException('截图不存在');
+    return abs;
+  }
+
   /** 站点品牌物料：VIP 二维码、首页广告图等，公开可访问 */
   async persistBrandAsset(tmpPath: string, prefix: 'vip-qr' | 'ad', ext: string) {
     const dir = this.brandDir;

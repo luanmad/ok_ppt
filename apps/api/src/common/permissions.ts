@@ -14,6 +14,8 @@ export const P = {
   ADMIN_MATERIAL_UPDATE: 'admin:material:update',
   ADMIN_SETTINGS: 'admin:settings',
   ADMIN_AUDIT: 'admin:audit',
+  ADMIN_FEEDBACK: 'admin:feedback',
+  ADMIN_NOTIFICATION: 'admin:notification',
 } as const;
 
 export const ROLE_DEFS: Array<{ code: string; name: string; permissions: string[] }> = [
@@ -59,6 +61,8 @@ export const ROLE_DEFS: Array<{ code: string; name: string; permissions: string[
       P.ADMIN_MATERIAL_UPDATE,
       P.ADMIN_SETTINGS,
       P.ADMIN_AUDIT,
+      P.ADMIN_FEEDBACK,
+      P.ADMIN_NOTIFICATION,
     ],
   },
 ];

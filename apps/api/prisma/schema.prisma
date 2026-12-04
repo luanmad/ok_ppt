@@ -44,6 +44,8 @@ model User {
   checkIns      CheckIn[]
   inviter       User?           @relation("UserReferrals", fields: [invitedBy], references: [id])
   invitees      User[]          @relation("UserReferrals")
+  notifications Notification[]
+  feedbacks     Feedback[]
 
   @@map("users")
 }
@@ -335,6 +337,63 @@ model RateLimit {
 
   @@index([bucket, key, createdAt])
   @@map("rate_limits")
+}
+
+// 站内信：个人事件通知（VIP、积分、反馈回复、系统消息）
+model Notification {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  type      String    @default("SYSTEM") // SYSTEM | VIP | POINTS | FEEDBACK
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+// 群发记录：只记录一次发送动作，实际消息落 notifications（当前用户量小，单表足够）
+model NotificationBroadcast {
+  id             Int      @id @default(autoincrement())
+  adminId        Int      @map("admin_id")
+  target         String // all | role | user
+  targetValue    String?  @map("target_value")
+  title          String
+  body           String
+  link           String?
+  recipientCount Int      @map("recipient_count")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("notification_broadcasts")
+}
+
+// 用户反馈：待处理 → 处理中 → 已处理 / 已驳回；回复内容同时进站内信
+model Feedback {
+  id         Int       @id @default(autoincrement())
+  userId     Int       @map("user_id")
+  type       String // bug | request | copyright | other
+  content    String
+  contact    String?
+  imageKey   String?   @map("image_key")
+  status     String    @default("pending") // pending | processing | done | rejected
+  adminNote  String?   @map("admin_note")
+  reply      String?
+  repliedAt  DateTime? @map("replied_at")
+  repliedBy  Int?      @map("replied_by")
+  handledAt  DateTime? @map("handled_at")
+  handledBy  Int?      @map("handled_by")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@map("feedbacks")
 }
 
 // 写接口防重放（timestamp + nonce，5 分钟窗口去重）

@@ -37,6 +37,14 @@
         </nav>
 
         <div class="actions">
+          <RouterLink v-if="auth.isLoggedIn" to="/messages" class="icon-btn msg-btn" aria-label="站内消息" title="站内消息">
+            <svg viewBox="0 0 24 24" width="19" height="19">
+              <path d="M6 9.5a6 6 0 0 1 12 0c0 4 1.4 5.6 2 6.2H4c.6-.6 2-2.2 2-6.2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+              <path d="M9.6 18.4a2.6 2.6 0 0 0 4.8 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+            </svg>
+            <span v-if="unreadCount > 0" class="msg-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+          </RouterLink>
+
           <RouterLink v-if="auth.isLoggedIn" to="/me" class="me-link">
             <span class="avatar">{{ auth.nickname.slice(0, 1).toUpperCase() }}</span>
             <span class="me-name">{{ auth.nickname }}</span>
@@ -49,6 +57,8 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item @click="router.push('/me')">我的资料</el-dropdown-item>
+                <el-dropdown-item @click="router.push('/messages')">消息中心</el-dropdown-item>
+                <el-dropdown-item @click="router.push('/feedback')">意见反馈</el-dropdown-item>
                 <el-dropdown-item @click="router.push('/change-password')">修改密码</el-dropdown-item>
                 <el-dropdown-item v-if="auth.isAdmin" @click="router.push('/admin')">后台管理</el-dropdown-item>
                 <el-dropdown-item divided @click="onLogout">退出登录</el-dropdown-item>
@@ -107,6 +117,7 @@
         <div class="ft-col">
           <h4>说明</h4>
           <RouterLink to="/terms" class="ft-link">资料使用说明</RouterLink>
+          <RouterLink to="/feedback" class="ft-link">意见反馈 / 版权投诉</RouterLink>
           <span class="ft-link">资料仅供学习参考</span>
           <span class="ft-link">禁止倒卖与二次分发</span>
           <span class="ft-link">VIP 权限由管理员发放</span>
@@ -135,8 +146,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { api } from '@/api';
 import { useSiteStore } from '@/stores/site';
 import { useAuthStore } from '@/stores/auth';
 import { THEME_OPTIONS, currentTheme, chooseTheme } from '@/theme';
@@ -151,6 +163,21 @@ const navCats = computed(() => site.rootCategories.slice(0, 3));
 const logoSrc = computed(() => site.settings?.logoLightUrl || '/brand/logo-light.png');
 const noticeHref = computed<string | undefined>(() => site.settings?.noticeLink || undefined);
 const noticeTarget = computed(() => (noticeHref.value && !noticeHref.value.startsWith('/') ? '_blank' : undefined));
+const unreadCount = ref(0);
+let pollTimer: any = null;
+
+async function refreshUnread() {
+  if (!auth.isLoggedIn) {
+    unreadCount.value = 0;
+    return;
+  }
+  try {
+    unreadCount.value = (await api.notificationUnread()).count || 0;
+  } catch {
+    /* 未登录或网络异常时静默 */
+  }
+}
+
 const featuredCatId = computed(() => {
   const hit = site.rootCategories.find((c) => c.name.includes('精选'));
   return hit ? hit.id : undefined;
@@ -163,7 +190,25 @@ function pickTheme(command: string) {
 onMounted(async () => {
   await site.fetch();
   if (!auth.loaded) await auth.fetchMe();
+  await refreshUnread();
+  pollTimer = setInterval(refreshUnread, 60000);
+  window.addEventListener('notifications:changed', refreshUnread);
 });
+
+onUnmounted(() => {
+  if (pollTimer) clearInterval(pollTimer);
+  window.removeEventListener('notifications:changed', refreshUnread);
+});
+
+watch(
+  () => route.fullPath,
+  () => refreshUnread(),
+);
+
+watch(
+  () => auth.isLoggedIn,
+  () => refreshUnread(),
+);
 
 async function onLogout() {
   await auth.logout();
@@ -322,6 +367,26 @@ async function onLogout() {
 .icon-btn:hover {
   border-color: #cddff8;
   color: var(--brand);
+}
+.msg-btn {
+  position: relative;
+  flex-shrink: 0;
+}
+.msg-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e8453c;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 2px #fff;
 }
 .vip-chip {
   height: 24px;

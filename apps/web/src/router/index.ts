@@ -14,6 +14,8 @@ const router = createRouter({
         { path: 'material/:code', name: 'material', component: () => import('@/views/MaterialDetailView.vue') },
         { path: 'terms', name: 'terms', component: () => import('@/views/TermsView.vue') },
         { path: 'me', name: 'me', component: () => import('@/views/UserCenterView.vue'), meta: { requiresAuth: true } },
+        { path: 'messages', name: 'messages', component: () => import('@/views/MessagesView.vue'), meta: { requiresAuth: true } },
+        { path: 'feedback', name: 'feedback', component: () => import('@/views/FeedbackView.vue'), meta: { requiresAuth: true } },
         {
           path: 'change-password',
           name: 'change-password',
@@ -32,6 +34,8 @@ const router = createRouter({
         { path: 'overview', name: 'admin-overview', component: () => import('@/views/admin/AdminOverviewView.vue') },
         { path: 'users', name: 'admin-users', component: () => import('@/views/admin/AdminUsersView.vue') },
         { path: 'materials', name: 'admin-materials', component: () => import('@/views/admin/AdminMaterialsView.vue') },
+        { path: 'feedback', name: 'admin-feedback', component: () => import('@/views/admin/AdminFeedbackView.vue') },
+        { path: 'notifications', name: 'admin-notifications', component: () => import('@/views/admin/AdminNotificationsView.vue') },
         { path: 'settings', name: 'admin-settings', component: () => import('@/views/admin/AdminSettingsView.vue') },
         { path: 'audit', name: 'admin-audit', component: () => import('@/views/admin/AdminAuditView.vue') },
       ],

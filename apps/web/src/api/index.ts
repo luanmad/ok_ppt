@@ -184,6 +184,32 @@ export const api = {
   adminRestoreLogo: () => http.post<{ data: any }>('/admin/settings/logo/restore').then((r) => r.data.data),
 
   adminAuditLogs: (params: any) => http.get<{ data: any }>('/admin/audit-logs', { params }).then((r) => r.data.data),
+
+  notifications: (params: any) => http.get<{ data: any }>('/notifications', { params }).then((r) => r.data.data),
+
+  notificationUnread: () => http.get<{ data: { count: number } }>('/notifications/unread-count').then((r) => r.data.data),
+
+  readNotification: (id: number) => http.post<{ data: any }>(`/notifications/${id}/read`).then((r) => r.data.data),
+
+  readAllNotifications: () => http.post<{ data: any }>('/notifications/read-all').then((r) => r.data.data),
+
+  deleteNotification: (id: number) => http.delete<{ data: any }>(`/notifications/${id}`).then((r) => r.data.data),
+
+  submitFeedback: (form: FormData) => http.post<{ data: any }>('/feedback', form).then((r) => r.data.data),
+
+  myFeedback: (params: any) => http.get<{ data: any }>('/feedback/mine', { params }).then((r) => r.data.data),
+
+  adminFeedback: (params: any) => http.get<{ data: any }>('/admin/feedback', { params }).then((r) => r.data.data),
+
+  adminFeedbackSummary: () => http.get<{ data: any }>('/admin/feedback/summary').then((r) => r.data.data),
+
+  adminHandleFeedback: (id: number, payload: any) =>
+    http.patch<{ data: any }>(`/admin/feedback/${id}`, payload).then((r) => r.data.data),
+
+  adminNotifications: (params: any) => http.get<{ data: any }>('/admin/notifications', { params }).then((r) => r.data.data),
+
+  adminSendNotification: (payload: any) =>
+    http.post<{ data: any }>('/admin/notifications/send', payload).then((r) => r.data.data),
 };
 
 export function formatSize(bytes: number) {

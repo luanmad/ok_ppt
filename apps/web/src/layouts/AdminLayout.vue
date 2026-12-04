@@ -10,6 +10,7 @@
         <RouterLink v-for="m in menus" :key="m.path" :to="m.path" class="menu-item" :class="{ on: route.path === m.path }">
           <span class="mi" v-html="m.icon"></span>
           <span>{{ m.label }}</span>
+          <span v-if="m.badge && pendingFeedback > 0" class="menu-badge">{{ pendingFeedback }}</span>
         </RouterLink>
       </nav>
 
@@ -43,8 +44,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { api } from '@/api';
 import { useSiteStore } from '@/stores/site';
 import { useAuthStore } from '@/stores/auth';
 
@@ -75,6 +77,19 @@ const menus = [
     icon: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h3l2 2.5h6A2.5 2.5 0 0 1 20 10v6.5A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
   },
   {
+    path: '/admin/feedback',
+    label: '反馈处理',
+    sub: '用户反馈、投诉与回复',
+    badge: true,
+    icon: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4.5 5.5h15v10.5H9.5L5 19.5V16H4.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 9.5h8M8 12.5h5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  },
+  {
+    path: '/admin/notifications',
+    label: '消息群发',
+    sub: '站内信发送与记录',
+    icon: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 11.5 20 4l-4 16-5-6-7-2.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M11 14l3-3" stroke="currentColor" stroke-width="1.5"/></svg>',
+  },
+  {
     path: '/admin/settings',
     label: '站点设置',
     sub: '文案、开关与联系信息',
@@ -92,6 +107,18 @@ const current = computed(() => menus.find((m) => m.path === route.path) || { lab
 const currentTitle = computed(() => current.value.label);
 const currentSub = computed(() => current.value.sub);
 
+const pendingFeedback = ref(0);
+let feedbackTimer: any = null;
+
+async function refreshFeedbackBadge() {
+  try {
+    const s = await api.adminFeedbackSummary();
+    pendingFeedback.value = s.pending || 0;
+  } catch {
+    /* 忽略轮询失败 */
+  }
+}
+
 async function onLogout() {
   await auth.logout();
   router.push('/login');
@@ -100,6 +127,14 @@ async function onLogout() {
 onMounted(async () => {
   await site.fetch();
   if (!auth.loaded) await auth.fetchMe();
+  await refreshFeedbackBadge();
+  feedbackTimer = setInterval(refreshFeedbackBadge, 60000);
+  window.addEventListener('admin:feedback:changed', refreshFeedbackBadge);
+});
+
+onUnmounted(() => {
+  if (feedbackTimer) clearInterval(feedbackTimer);
+  window.removeEventListener('admin:feedback:changed', refreshFeedbackBadge);
 });
 </script>
 
@@ -171,6 +206,19 @@ onMounted(async () => {
 }
 .menu-item.on .mi {
   color: #fff;
+}
+.menu-badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e8453c;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
 }
 .side-foot {
   margin-top: auto;

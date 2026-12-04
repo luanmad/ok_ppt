@@ -32,6 +32,8 @@
 
       <div class="quick">
         <RouterLink to="/" class="pill ghost">继续逛资料</RouterLink>
+        <RouterLink to="/messages" class="pill ghost">我的消息</RouterLink>
+        <RouterLink to="/feedback" class="pill ghost">意见反馈</RouterLink>
         <button v-if="auth.isAdmin" class="pill primary" @click="router.push('/admin')">进入后台</button>
       </div>
     </section>

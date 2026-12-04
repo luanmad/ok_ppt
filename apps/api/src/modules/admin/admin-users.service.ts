@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { envNumber } from '../../config/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PointsService } from '../points/points.service';
+import { NotificationsService } from '../messages/notifications.service';
 import { AuditService } from './audit.service';
 import { AdminAdjustPointsDto, AdminCreateUserDto, AdminHandleRiskDto, AdminRiskAlertListDto, AdminUpdateUserDto } from './admin.dto';
 
@@ -12,6 +13,7 @@ export class AdminUsersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly points: PointsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private async assertNicknameFree(nickname: string, excludeId?: number) {
@@ -216,6 +218,12 @@ export class AdminUsersService {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('用户不存在');
     const account = await this.points.adjust(id, dto.amount, adminId, dto.note || '后台调整积分');
+    await this.notifications.notify(id, {
+      type: 'POINTS',
+      title: dto.amount >= 0 ? '积分到账' : '积分变动',
+      body: `管理员${dto.amount >= 0 ? '为你增加' : '从你的账户扣除'} ${Math.abs(dto.amount)} 积分，当前余额 ${account.points} 积分${dto.note ? `（${dto.note}）` : ''}`,
+      link: '/me',
+    });
     await this.audit.log({
       adminId,
       action: 'user:points:adjust',
@@ -375,6 +383,12 @@ export class AdminUsersService {
     await this.prisma.user.update({ where: { id: userId }, data: { vipExpireAt: expireAt } });
     await this.prisma.vipGrant.create({
       data: { userId, grantedBy: adminId, expireAt, note, source: 'ADMIN' },
+    });
+    await this.notifications.notify(userId, {
+      type: 'VIP',
+      title: 'VIP 已开通',
+      body: `你的 VIP 有效期至 ${expireAt.toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })}，期间下载 PPT 原件不扣积分。`,
+      link: '/me',
     });
   }
 
