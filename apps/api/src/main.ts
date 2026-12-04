@@ -25,8 +25,9 @@ async function bootstrap() {
   app.useGlobalInterceptors(new TransformInterceptor());
 
   const port = envNumber('PORT', 3000);
-  await app.listen(port);
-  Logger.log(`API 已启动：http://localhost:${port}/api  (存储模式 ${envString('STORAGE_MODE', 'reference')})`, 'Bootstrap');
+  const host = envString('HOST', '0.0.0.0');
+  await app.listen(port, host);
+  Logger.log(`API 已启动：http://${host}:${port}/api  (存储模式 ${envString('STORAGE_MODE', 'reference')})`, 'Bootstrap');
 }
 
 bootstrap();

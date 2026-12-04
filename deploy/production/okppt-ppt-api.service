@@ -1,5 +1,5 @@
 [Unit]
-Description=OK PPT API (ppt.okppt.cc)
+Description=OK PPT API (ppt.okppt.cc, isolated)
 After=network.target
 
 [Service]
@@ -10,7 +10,8 @@ WorkingDirectory=/opt/app/okppt-ppt/apps/api
 EnvironmentFile=/opt/app/okppt-ppt/apps/api/.env
 Environment=NODE_ENV=production
 Environment=HOME=/opt/app/okppt-ppt/data/tmp/home
-ExecStart=/usr/bin/node dist/main.js
+Environment=PATH=/opt/node22/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node dist/main.js
 Restart=always
 RestartSec=5
 LimitNOFILE=65535
