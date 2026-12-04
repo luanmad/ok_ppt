@@ -7,6 +7,13 @@
 > 前置：Cloudflare 已代理域名，源站只暴露给 Cloudflare 与运维 SSH
 > 适用：全新机器首次部署；也适用于从当前开发机整体迁站
 
+> **重要：域名现状**
+> 截至 2026-12-04，`https://ppt.okppt.cc` 已经在 Cloudflare 后运行另一个站点
+> （标题为「OK PPT · 教学课件资源平台」，`/api/site` 返回 `{"code":1,...}`，
+> 与本项目响应格式不同）。本方案会接管该域名的 443 入口。
+> 上线前必须确认该旧站可以替换，并先备份旧站 Nginx 配置、站点目录、数据库和上传目录；
+> 不要直接覆盖来源不明的目录。
+
 ---
 
 ## 一、目标结构与约定
@@ -41,6 +48,24 @@
 - Cloudflare 账号对该域名的 DNS 与 SSL 设置权限；
 - 旧站数据库快照（迁站场景）；
 - 旧站 `apps/api/.env` 中的 `SETTINGS_SECRET`（迁站必须沿用，否则后台保存的 SMTP 授权码无法解密）。
+
+### 2.1 现有站点保护（本域名已有站点，必做）
+
+```bash
+# 1. 记录当前 Nginx 站点
+sudo nginx -T > /var/backups/nginx-before-okppt-$(date +%F).conf
+
+# 2. 备份现有站点目录（把 /现有目录 换成 nginx root）
+sudo tar czf /var/backups/existing-site-$(date +%F).tar.gz -C / 现有目录
+
+# 3. 如果旧站也有数据库，单独做一致性备份
+# sqlite3 /旧库路径 ".backup '/var/backups/existing-db-$(date +%F).db'"
+
+# 4. 备份现有证书与 vhost
+sudo cp -a /etc/nginx/sites-available /var/backups/nginx-sites-$(date +%F)
+```
+
+确认旧站可下线、备份可恢复后，再启用本方案。
 
 ### 2.2 DNS 与 Cloudflare
 
@@ -125,7 +150,7 @@ sudo chmod 750 /opt/app/okppt-ppt /opt/app/okppt-ppt/data /opt/app/okppt-ppt/dat
 ```bash
 sudo -u okppt git clone https://github.com/luanmad/ok_ppt.git /opt/app/okppt-ppt
 cd /opt/app/okppt-ppt
-sudo -u okppt git checkout d0745ac
+sudo -u okppt git checkout fdc351b
 ```
 
 > 后续发版直接 `git pull`，但生产机不要保留本地改动。
