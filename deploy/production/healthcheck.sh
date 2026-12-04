@@ -8,7 +8,7 @@ FAIL=0
 
 curl -fsS --max-time 10 "$DOMAIN/api/site" >/dev/null || { echo "API 不可用"; FAIL=1; }
 systemctl is-active --quiet nginx || { echo "Nginx 未运行"; FAIL=1; }
-systemctl is-active --quiet okppt-api || { echo "API 服务未运行"; FAIL=1; }
+systemctl is-active --quiet okppt-ppt-api || { echo "API 服务未运行"; FAIL=1; }
 
 USE=$(df -P "$APP_DIR" | awk 'NR==2{gsub("%","",$5); print $5}')
 [ "${USE:-0}" -ge 85 ] && { echo "磁盘使用率 ${USE}%"; FAIL=1; }

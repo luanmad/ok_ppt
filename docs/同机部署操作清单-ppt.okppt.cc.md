@@ -33,6 +33,7 @@ curl -s https://ppt.okppt.cc/api/site | head -c 120
 
 判断：
 
+- **上传前 `/opt` 至少留 60GB**：分卷约 28GB，解压后再占约 28GB，峰值接近 56GB；不够就先扩盘，或按“预览→上传→原件”一组一组传、校验、解压、删分卷。
 - `3100` 必须是空闲的；如果已被占用，把后面所有 `3100` 换成 `3200`，并同步改 `.env` 与 Nginx。
 - `okppt-ppt-api` 不应已存在；若存在，先确认是不是旧项目，不要覆盖。
 - 第 3 步有输出，说明旧 vhost 也声明了 `ppt.okppt.cc`。只从旧 vhost 的 `server_name` 行删掉 `ppt.okppt.cc`，保留 `kejian.okppt.cc`；改完先 `nginx -t`。
@@ -40,7 +41,24 @@ curl -s https://ppt.okppt.cc/api/site | head -c 120
 
 ---
 
-## 1. 上传文件
+## 1. 补依赖（只装缺的）
+
+```bash
+# Nginx 已在跑，不要重装/升级
+command -v nginx >/dev/null || sudo apt install -y nginx
+
+sudo apt install -y sqlite3 curl ca-certificates \
+  python3 python3-venv python3-pip \
+  libreoffice-impress libreoffice-core fonts-noto-cjk fonts-wqy-zenhei
+
+fc-cache -f
+```
+
+Node 版本在第 4 节处理；低于 v20 时用独立 `/opt/node22`，不要覆盖系统 Node。
+
+---
+
+## 2. 上传文件
 
 在服务器建临时目录：
 
@@ -52,7 +70,7 @@ sudo chown "$USER":"$USER" /opt/app/okppt-ppt-upload
 用 WinSCP / SFTP 把本地 `D:\WorkBuddy\ok_ppt\release\prod-20261204\` 下这些文件传到 `/opt/app/okppt-ppt-upload/`：
 
 ```text
-okppt-ppt-code-d6834b0.tar.gz
+okppt-ppt-code.tar.gz
 app.db
 env.production
 data-parts/preview.tar.part-*
@@ -73,10 +91,10 @@ sha256sum -c SHA256SUMS.txt
 
 ---
 
-## 2. 建运行用户和目录
+## 3. 建运行用户和目录
 
 ```bash
-sudo useradd --system --create-home --home-dir /home/okppt \
+sudo useradd --system --user-group --create-home --home-dir /home/okppt \
   --shell /usr/sbin/nologin okppt 2>/dev/null || true
 
 sudo mkdir -p /opt/app/okppt-ppt
@@ -92,10 +110,10 @@ sudo chmod 750 /opt/app/okppt-ppt/data/materials
 
 ---
 
-## 3. 解压代码、装依赖、构建
+## 4. 解压代码、装依赖、构建
 
 ```bash
-sudo tar -xzf /opt/app/okppt-ppt-upload/okppt-ppt-code-d6834b0.tar.gz \
+sudo tar -xzf /opt/app/okppt-ppt-upload/okppt-ppt-code.tar.gz \
   -C /opt/app/okppt-ppt --strip-components=1
 sudo chown -R okppt:okppt /opt/app/okppt-ppt
 
@@ -159,7 +177,7 @@ test -f apps/web/dist/index.html && echo WEB_OK
 
 ---
 
-## 4. 放数据库
+## 5. 放数据库
 
 ```bash
 sudo install -o okppt -g okppt -m 640 \
@@ -177,7 +195,7 @@ sudo -u okppt sqlite3 /opt/app/okppt-ppt/data/db/app.db \
 
 ---
 
-## 5. 解压三组文件
+## 6. 解压三组文件
 
 ```bash
 cd /opt/app/okppt-ppt-upload
@@ -219,7 +237,7 @@ sudo chmod -R g+rX /opt/app/okppt-ppt/apps/web/dist
 
 ---
 
-## 6. 配环境变量
+## 7. 配环境变量
 
 ```bash
 sudo install -o okppt -g okppt -m 640 \
@@ -253,13 +271,17 @@ MAIL_DEV_FALLBACK=false
 ```bash
 cd /opt/app/okppt-ppt
 sudo -u okppt npm run db:migrate
+
+# 独立 Node 22 时改用：
+# sudo -u okppt env PATH=/opt/node22/bin:/usr/local/bin:/usr/bin:/bin npm run db:migrate
 ```
 
 ---
 
-## 7. 启 API
+## 8. 启 API
 
 ```bash
+cd /opt/app/okppt-ppt
 sudo cp deploy/production/okppt-ppt-api.service \
   /etc/systemd/system/okppt-ppt-api.service
 sudo systemctl daemon-reload
@@ -285,9 +307,9 @@ sudo journalctl -u okppt-ppt-api -n 100 --no-pager
 
 ---
 
-## 8. 配 Nginx 和证书
+## 9. 配 Nginx 和证书
 
-### 8.1 放证书
+### 9.1 放证书
 
 Cloudflare Origin Certificate 保存到独立目录：
 
@@ -298,7 +320,7 @@ sudo nano /etc/ssl/okppt-ppt/origin.key
 sudo chmod 600 /etc/ssl/okppt-ppt/origin.key
 ```
 
-没有证书时可先自签，Cloudflare SSL 模式设为 **Full**：
+没有证书时可先自签；只有当前区域模式是 **Full** 时才适合这样救急（区域模式不要为了本站单独改）：
 
 ```bash
 sudo openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \
@@ -307,7 +329,9 @@ sudo openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \
   -subj "/CN=ppt.okppt.cc"
 ```
 
-### 8.2 新增 vhost
+### 9.2 新增 vhost
+
+如果第 0 步发现旧 vhost 的 `server_name` 里也写了 `ppt.okppt.cc`，先只删这一个别名，保留 `kejian.okppt.cc`，`nginx -t` 通过后再继续。
 
 ```bash
 cd /opt/app/okppt-ppt
@@ -338,10 +362,14 @@ curl -k -I --resolve kejian.okppt.cc:443:127.0.0.1 https://kejian.okppt.cc/
 
 ---
 
-## 9. Cloudflare 切流
+## 10. Cloudflare 切流
 
 - `ppt.okppt.cc` 的 A 记录指向这台服务器公网 IP，代理状态橙色云；
-- SSL 模式：Origin Certificate 用 **Full (strict)**，自签用 **Full**；
+- 如果 `ppt` 现在还指向另一台机器，只改 `ppt` 这一条 A 记录；**不要动 `kejian` 的记录**；
+- **Cloudflare 的 SSL/TLS 模式是整个 `okppt.cc` 区域共用的，不是按域名分开的**。先记录当前模式：
+  - 现在就是 `Full`：保持 `Full` 即可，Origin Certificate 也能用；
+  - 现在是 `Full (strict)`：确认 kejian 源站证书也受 Cloudflare 信任，否则不要为了 ppt 切到 strict；
+  - 现在是 `Flexible`：不要直接切，否则可能和源站 301 形成循环；先确认 kejian 的回源方式再动；
 - 开启 Always Use HTTPS；
 - `/api/*` 绕过缓存，HTML 不缓存，`/assets/*` 可缓存。
 
@@ -361,15 +389,27 @@ curl -s https://ppt.okppt.cc/api/site | head -c 300
 - [ ] 站内信铃铛、意见反馈可提交；
 - [ ] `https://kejian.okppt.cc` 仍正常，页面未变成职业规划站。
 
+管理员账号沿用数据库快照；忘记密码时：
+
+```bash
+cd /opt/app/okppt-ppt
+sudo -u okppt npm run admin:reset-password -- --email admin@okppt.local
+# 输出一次性临时密码，登录后强制改密
+```
+
 ---
 
-## 10. 回滚
+## 11. 回滚
 
 只回滚新站，不动 kejian：
 
 ```bash
 sudo systemctl stop okppt-ppt-api
 sudo rm -f /etc/nginx/sites-enabled/okppt-ppt
+
+# 如果第 0 步为了去掉 ppt 别名改过旧 vhost，先把它从备份恢复
+# sudo cp /var/backups/okppt-ppt/sites-available-*/<旧vhost文件> /etc/nginx/sites-available/
+
 sudo nginx -t
 sudo systemctl reload nginx
 ```

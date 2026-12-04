@@ -175,6 +175,11 @@ location /protected/ { internal; alias /srv/ok-ppt/data/materials/; }
 
 完整步骤（系统依赖、环境变量、数据库初始化、资料同步、预览图生成、systemd、备份、排障）见 [docs/部署手册.md](docs/部署手册.md)，接口清单见 [docs/接口说明.md](docs/接口说明.md)。
 
+生产同机部署（`ppt.okppt.cc` 与 `kejian.okppt.cc` 共存，不动旧站）直接看：
+
+- [docs/同机部署操作清单-ppt.okppt.cc.md](docs/同机部署操作清单-ppt.okppt.cc.md)（按顺序照做）
+- [docs/部署文档-生产环境-ppt.okppt.cc.md](docs/部署文档-生产环境-ppt.okppt.cc.md)（完整说明与排障）
+
 给其他 AI 工具（WorkBuddy 等）使用的领域 Skill：[docs/skills/okppt-membership-points-invite/SKILL.md](docs/skills/okppt-membership-points-invite/SKILL.md)，覆盖会员层级、积分计费、邀请奖励、签到与下载配额。
 
 Docker 部署：

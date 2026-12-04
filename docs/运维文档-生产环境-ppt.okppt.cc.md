@@ -3,7 +3,7 @@
 > 站点：`https://ppt.okppt.cc`
 > 主机：Ubuntu 24.04 LTS
 > 目录：`/opt/app/okppt-ppt`
-> 服务：`okppt-api` + Nginx + SQLite + 本地文件
+> 服务：`okppt-ppt-api` + Nginx + SQLite + 本地文件
 > 关联：[部署文档](部署文档-生产环境-ppt.okppt.cc.md) ｜ [技术架构](技术架构.md)
 
 ---
@@ -15,7 +15,7 @@
 | 组件 | 作用 | 监听 |
 | --- | --- | --- |
 | Nginx | 静态站点、API 反代、`/protected/` 内部转发 | 80 / 443 |
-| okppt-api | NestJS API，systemd 常驻 | `127.0.0.1:3100` |
+| okppt-ppt-api | NestJS API，systemd 常驻 | `127.0.0.1:3100` |
 | SQLite | 单文件数据库，WAL 模式 | 无 |
 | LibreOffice | 预览转码子进程，按需拉起 | 无 |
 | Cloudflare | DNS、TLS 终止、WAF、缓存 | 外部 |
@@ -34,17 +34,17 @@
 | `/opt/app/okppt-ppt/data/tmp` | 临时文件、转码 PDF |
 | `/var/backups/okppt-ppt` | 备份 |
 | `/etc/nginx/sites-available/okppt-ppt` | Nginx 站点 |
-| `/etc/ssl/okppt/origin.crt` | Cloudflare 回源证书 |
+| `/etc/ssl/okppt-ppt/origin.crt` | Cloudflare 回源证书 |
 
 ### 1.3 常用命令
 
 ```bash
-sudo systemctl status okppt-api --no-pager
-sudo systemctl restart okppt-api
+sudo systemctl status okppt-ppt-api --no-pager
+sudo systemctl restart okppt-ppt-api
 sudo systemctl reload nginx
 sudo nginx -t
-sudo journalctl -u okppt-api -n 200 --no-pager
-sudo journalctl -u okppt-api -f
+sudo journalctl -u okppt-ppt-api -n 200 --no-pager
+sudo journalctl -u okppt-ppt-api -f
 sudo tail -f /var/log/nginx/okppt-ppt.error.log
 ```
 
@@ -54,11 +54,11 @@ sudo tail -f /var/log/nginx/okppt-ppt.error.log
 
 ### 2.1 每日（5 分钟）
 
-- [ ] `systemctl is-active okppt-api nginx` 均为 `active`；
+- [ ] `systemctl is-active okppt-ppt-api nginx` 均为 `active`；
 - [ ] 首页、资料详情、预览图、一次下载完整走通；
 - [ ] `df -h /opt/app/okppt-ppt` 使用率低于 80%；
 - [ ] `free -h` 可用内存大于 500 MB，swap 未持续占用；
-- [ ] `journalctl -u okppt-api --since "24 hours ago" -p err` 无持续报错；
+- [ ] `journalctl -u okppt-ppt-api --since "24 hours ago" -p err` 无持续报错；
 - [ ] 后台总览：今日下载、新增用户、风险提醒是否异常；
 - [ ] 后台「反馈处理」徽标尽量当日清零；
 - [ ] Cloudflare 后台无 5xx 飙升、无 522/524 告警。
@@ -90,7 +90,7 @@ sudo tail -f /var/log/nginx/okppt-ppt.error.log
 
 | 日志 | 查看方式 |
 | --- | --- |
-| API 运行日志 | `journalctl -u okppt-api` |
+| API 运行日志 | `journalctl -u okppt-ppt-api` |
 | Nginx 访问 | `/var/log/nginx/okppt-ppt.access.log` |
 | Nginx 错误 | `/var/log/nginx/okppt-ppt.error.log` |
 | 预览批量任务 | `data/logs/preview-batch-*.out.log` |
@@ -106,7 +106,7 @@ sudo install -o root -g root -m 755 deploy/production/healthcheck.sh /usr/local/
 /usr/local/bin/okppt-healthcheck.sh
 ```
 
-脚本检查：`/api/site`、Nginx、`okppt-api`、磁盘 85%、可用内存 200 MB。
+脚本检查：`/api/site`、Nginx、`okppt-ppt-api`、磁盘 85%、可用内存 200 MB。
 
 `crontab -e`：
 
@@ -161,7 +161,7 @@ crontab：
 ### 4.3 数据库恢复
 
 ```bash
-sudo systemctl stop okppt-api
+sudo systemctl stop okppt-ppt-api
 sudo cp /opt/app/okppt-ppt/data/db/app.db \
   /opt/app/okppt-ppt/data/db/app.db.bak-$(date +%F-%H%M)
 sudo cp /var/backups/okppt-ppt/db/app-20261204-030000.db \
@@ -169,18 +169,18 @@ sudo cp /var/backups/okppt-ppt/db/app-20261204-030000.db \
 sudo rm -f /opt/app/okppt-ppt/data/db/app.db-wal \
   /opt/app/okppt-ppt/data/db/app.db-shm
 sudo chown okppt:okppt /opt/app/okppt-ppt/data/db/app.db
-sudo systemctl start okppt-api
+sudo systemctl start okppt-ppt-api
 sqlite3 /opt/app/okppt-ppt/data/db/app.db "PRAGMA integrity_check;"
 ```
 
 ### 4.4 文件恢复
 
 ```bash
-sudo systemctl stop okppt-api
+sudo systemctl stop okppt-ppt-api
 sudo tar xzf /var/backups/okppt-ppt/files/preview-20261206-040000.tar.gz \
   -C /opt/app/okppt-ppt/data
 sudo chown -R okppt:okppt /opt/app/okppt-ppt/data/materials
-sudo systemctl start okppt-api
+sudo systemctl start okppt-ppt-api
 ```
 
 ---
@@ -194,7 +194,7 @@ cd /opt/app/okppt-ppt
 sudo /usr/local/bin/okppt-backup.sh db
 
 # 有数据库迁移时先停服务，避免 SQLite 锁
-sudo systemctl stop okppt-api
+sudo systemctl stop okppt-ppt-api
 
 sudo -u okppt git fetch origin
 sudo -u okppt git checkout main
@@ -203,8 +203,8 @@ sudo -u okppt npm ci
 sudo -u okppt npm run db:migrate
 sudo -u okppt npm run build
 
-sudo systemctl start okppt-api
-sudo systemctl status okppt-api --no-pager
+sudo systemctl start okppt-ppt-api
+sudo systemctl status okppt-ppt-api --no-pager
 ```
 
 无迁移的纯前端/后端小改动可不停服务，构建后直接重启。
@@ -217,7 +217,7 @@ sudo -u okppt git log --oneline -5
 sudo -u okppt git checkout <上一个稳定提交>
 sudo -u okppt npm ci
 sudo -u okppt npm run build
-sudo systemctl restart okppt-api
+sudo systemctl restart okppt-ppt-api
 ```
 
 数据库已执行破坏性迁移时，先恢复升级前备份，再切旧代码。
@@ -226,7 +226,7 @@ sudo systemctl restart okppt-api
 
 - `curl -s https://ppt.okppt.cc/api/site` 正常；
 - 首页、详情、预览、登录、后台各一次；
-- `journalctl -u okppt-api --since "5 min ago" -p err` 无新错误；
+- `journalctl -u okppt-ppt-api --since "5 min ago" -p err` 无新错误；
 - Cloudflare 5xx 无上升。
 
 ---
@@ -235,7 +235,7 @@ sudo systemctl restart okppt-api
 
 ### 6.1 证书
 
-- 推荐 Cloudflare Origin Certificate，有效期 15 年，放在 `/etc/ssl/okppt/`；
+- 推荐 Cloudflare Origin Certificate，有效期 15 年，放在 `/etc/ssl/okppt-ppt/`；
 - Cloudflare SSL 模式：
   - Origin Certificate：`Full (strict)`；
   - 自签证书：`Full`；
@@ -274,15 +274,15 @@ sqlite3 /opt/app/okppt-ppt/data/db/app.db "PRAGMA wal_checkpoint(TRUNCATE);"
 ### 7.2 体积回收（停机窗口）
 
 ```bash
-sudo systemctl stop okppt-api
+sudo systemctl stop okppt-ppt-api
 sqlite3 /opt/app/okppt-ppt/data/db/app.db "VACUUM;"
-sudo systemctl start okppt-api
+sudo systemctl start okppt-ppt-api
 ```
 
 ### 7.3 `database is locked`
 
 1. 查占用进程：`sudo lsof /opt/app/okppt-ppt/data/db/app.db`；
-2. 迁移/备份前先停 `okppt-api`；
+2. 迁移/备份前先停 `okppt-ppt-api`；
 3. 确认 WAL 与 `busy_timeout` 生效；
 4. 不要在多台机器同时挂同一数据库文件。
 
@@ -408,7 +408,7 @@ sudo -u okppt npm run admin:set-recovery-email -- --email admin@okppt.local --re
 
 | 现象 | 优先排查 | 处理 |
 | --- | --- | --- |
-| 502 Bad Gateway | `systemctl status okppt-api` | 启动/重启 API，查 journal |
+| 502 Bad Gateway | `systemctl status okppt-ppt-api` | 启动/重启 API，查 journal |
 | 521 Web Server Is Down | 源站不可达、UFW 拦截 CF | 查 Nginx 监听、UFW、源站 IP |
 | 522 Connection Timed Out | 源站超时/网络不通 | 查安全组、路由、Nginx |
 | 523 Origin Unreachable | DNS 回源地址错 | 核对 Cloudflare DNS 与源站 IP |
@@ -438,7 +438,7 @@ sudo -u okppt npm run admin:set-recovery-email -- --email admin@okppt.local --re
 
 ### 13.2 数据库损坏
 
-1. 停 `okppt-api`；
+1. 停 `okppt-ppt-api`；
 2. 保留现场 `app.db*`；
 3. 用最近备份恢复，`PRAGMA integrity_check`；
 4. 核对资料数、用户数、积分流水；
@@ -455,9 +455,9 @@ sudo -u okppt npm run admin:set-recovery-email -- --email admin@okppt.local --re
 ### 13.4 服务被误停 / 机器重启
 
 ```bash
-sudo systemctl enable okppt-api nginx
-sudo systemctl start okppt-api nginx
-sudo systemctl status okppt-api nginx --no-pager
+sudo systemctl enable okppt-ppt-api nginx
+sudo systemctl start okppt-ppt-api nginx
+sudo systemctl status okppt-ppt-api nginx --no-pager
 ```
 
 ---

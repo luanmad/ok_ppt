@@ -3,9 +3,9 @@
 > 站点：`https://ppt.okppt.cc`
 > 主机：Ubuntu Server 24.04 LTS x86_64
 > 部署目录：`/opt/app/okppt-ppt`
-> 形态：Nginx + Node.js 22（systemd）+ SQLite + 本地私有文件
+> 形态：Nginx + Node.js 20+（推荐 22，systemd）+ SQLite + 本地私有文件
 > 前置：Cloudflare 已代理域名，源站只暴露给 Cloudflare 与运维 SSH
-> 适用：全新机器首次部署；也适用于从当前开发机整体迁站
+> 适用：在已有 `kejian.okppt.cc` 的 Ubuntu 24.04 上新增本站；也可作为独立机器首次部署参考
 
 > **重要：同机共存，不要动 kejian**
 > 这台 Ubuntu 24.04 上已经运行「教学课件资源平台」`kejian.okppt.cc`，它继续保留，不替换、不迁移、不覆盖。
@@ -35,7 +35,7 @@
 | Nginx 站点 | `/etc/nginx/sites-available/okppt-ppt` |
 | 备份目录 | `/var/backups/okppt-ppt` |
 
-机器建议：2C4G 起步，80 GB SSD 以上；现有数据约 **27 GB**（原件 16.7 GB、预览 9.2 GB、上传 1.1 GB、数据库约 10 MB），再留 30% 余量。若经常在服务器生成预览，建议 4C8G。
+机器建议：2C4G 起步，100 GB SSD 以上；现有数据约 **28 GB**（原件 16.7 GB、预览 9.9 GB、上传 1.1 GB、数据库约 10 MB），再留 30% 余量。若经常在服务器生成预览，建议 4C8G。
 
 时区必须是 `Asia/Shanghai`，写接口防重放依赖时间戳，偏差超过 300 秒会 401。
 
@@ -43,12 +43,12 @@
 
 ## 二、上线前准备
 
-### 2.1 需要的信息
+### 2.0 需要的信息
 
 - 服务器公网 IP、SSH 端口、可 sudo 的用户；
 - Cloudflare 账号对该域名的 DNS 与 SSL 设置权限；
-- 旧站数据库快照（迁站场景）；
-- 旧站 `apps/api/.env` 中的 `SETTINGS_SECRET`（迁站必须沿用，否则后台保存的 SMTP 授权码无法解密）。
+- 已生成的新库快照 `app.db`（本次发布包内）；
+- 开发库对应 `apps/api/.env` 中的 `SETTINGS_SECRET`（发布包已带，必须沿用，否则后台保存的 SMTP 授权码无法解密）。
 
 ### 2.1 现有站点保护（只备份，不替换）
 
@@ -72,9 +72,10 @@ sudo grep -RInE 'server_name|root |proxy_pass|ssl_certificate' \
 ### 2.2 DNS 与 Cloudflare
 
 1. Cloudflare DNS 添加 `A ppt.okppt.cc -> 源站公网 IP`，代理状态为 **Proxied（橙色云）**；
-2. SSL/TLS 模式：
-   - 使用 Cloudflare Origin Certificate：**Full (strict)**；
-   - 使用自签证书：**Full**（不要用 Flexible，否则会重定向循环）；
+2. SSL/TLS 模式（**区域共用，先看 kejian 当前用什么**）：
+   - 现在就是 `Full`：保持 `Full`，Origin Certificate 也可用；
+   - 现在是 `Full (strict)`：确认 kejian 的源站证书也受 Cloudflare 信任，否则不要为了本站切 strict；
+   - 现在是 `Flexible`：不要直接切，先确认 kejian 回源方式，避免 301 循环；
 3. 开启 `Always Use HTTPS`；
 4. 最低 TLS 版本设为 1.2；
 5. 缓存规则：`/api/*` 绕过缓存，`/assets/*` 可缓存，HTML 不缓存；
@@ -121,8 +122,9 @@ sudo ufw status verbose
 ### 3.1 安装运行依赖
 
 ```bash
-# Nginx、SQLite、Python、LibreOffice、中文字体；已安装的不会重复装
-sudo apt install -y nginx sqlite3 curl ca-certificates \
+# Nginx 已在跑就不要重装/升级，只补缺少的依赖
+command -v nginx >/dev/null || sudo apt install -y nginx
+sudo apt install -y sqlite3 curl ca-certificates \
   python3 python3-venv python3-pip \
   libreoffice-impress libreoffice-core fonts-noto-cjk fonts-wqy-zenhei
 
@@ -154,7 +156,7 @@ systemd 模板已把 `PATH` 指向 `/opt/node22/bin`，有独立 Node 时会优�
 ## 四、创建用户与目录
 
 ```bash
-sudo useradd --system --create-home --home-dir /home/okppt --shell /usr/sbin/nologin okppt || true
+sudo useradd --system --user-group --create-home --home-dir /home/okppt --shell /usr/sbin/nologin okppt || true
 sudo mkdir -p /opt/app/okppt-ppt
 sudo chown -R okppt:okppt /opt/app/okppt-ppt
 
@@ -181,7 +183,7 @@ sudo chmod 750 /opt/app/okppt-ppt /opt/app/okppt-ppt/data /opt/app/okppt-ppt/dat
 本地已有：
 
 ```text
-release\prod-20261204\okppt-ppt-code-d6834b0.tar.gz
+release\prod-20261204\okppt-ppt-code.tar.gz
 release\prod-20261204\app.db
 release\prod-20261204\env.production
 release\prod-20261204\data-parts\*
@@ -199,7 +201,7 @@ sudo chown "$USER":"$USER" /opt/app/okppt-ppt-upload
 
 ```bash
 sudo mkdir -p /opt/app/okppt-ppt
-sudo tar -xzf /opt/app/okppt-ppt-upload/okppt-ppt-code-d6834b0.tar.gz \
+sudo tar -xzf /opt/app/okppt-ppt-upload/okppt-ppt-code.tar.gz \
   -C /opt/app/okppt-ppt --strip-components=1
 sudo chown -R okppt:okppt /opt/app/okppt-ppt
 
@@ -264,14 +266,16 @@ sudo -u okppt nano /opt/app/okppt-ppt/apps/api/.env
 
 ---
 
-## 七、迁移数据库与文件
+## 七、导入数据库与文件
 
-### 7.1 旧库快照（WAL 安全）
+### 7.1 数据库快照（WAL 安全）
 
-在旧站执行在线备份，不要直接复制 `app.db`：
+本次直接使用已生成好的 `release/prod-20261204/app.db`，不要复制正在运行库的 `app.db-wal`。
+
+如果要从当前开发库重新生成快照，用 SQLite 在线备份：
 
 ```bash
-sqlite3 /旧目录/data/db/app.db ".backup '/tmp/app.db'"
+sqlite3 /当前目录/data/db/app.db ".backup '/tmp/app.db'"
 ```
 
 Windows 开发机可用仓库脚本：
@@ -279,7 +283,7 @@ Windows 开发机可用仓库脚本：
 ```powershell
 python scripts/backup-db-snapshot.py `
   D:\WorkBuddy\ok_ppt\data\db\app.db `
-  D:\WorkBuddy\ok_ppt\release\app.db
+  D:\WorkBuddy\ok_ppt\release\prod-20261204\app.db
 ```
 
 上传（用 WinSCP 放到 `/opt/app/okppt-ppt-upload/app.db`），然后在服务器执行：
@@ -334,9 +338,12 @@ sudo chmod -R g+rX /opt/app/okppt-ppt/data/materials
 
 cd /opt/app/okppt-ppt
 sudo -u okppt npm run db:migrate
+
+# 独立 Node 22 时改用：
+# sudo -u okppt env PATH=/opt/node22/bin:/usr/local/bin:/usr/bin:/bin npm run db:migrate
 ```
 
-核对应与旧站一致：
+核对应与开发库基线一致：
 
 ```bash
 sqlite3 /opt/app/okppt-ppt/data/db/app.db \
@@ -374,6 +381,7 @@ sudo -u okppt npm run build
 ## 九、systemd 服务
 
 ```bash
+cd /opt/app/okppt-ppt
 sudo cp deploy/production/okppt-ppt-api.service /etc/systemd/system/okppt-ppt-api.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now okppt-ppt-api
@@ -406,7 +414,7 @@ sudo nano /etc/ssl/okppt-ppt/origin.key
 sudo chmod 600 /etc/ssl/okppt-ppt/origin.key
 ```
 
-没有 Origin Certificate 时，可先生成自签证书救急（Cloudflare SSL 模式设为 **Full**，不是 Full strict）：
+没有 Origin Certificate 时，可先生成自签证书救急；只有当前区域模式是 **Full** 时才适合这样用（不要为了本站单独改区域模式）：
 
 ```bash
 sudo openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \
@@ -431,6 +439,7 @@ sudo grep -RIn "server_name.*ppt\.okppt\.cc" \
   改完先 `sudo nginx -t`，不要动旧文件的 root、proxy_pass、证书和站点目录。
 
 ```bash
+cd /opt/app/okppt-ppt
 sudo cp deploy/production/nginx-ppt.okppt.cc.conf \
   /etc/nginx/sites-available/okppt-ppt
 sudo ln -sf /etc/nginx/sites-available/okppt-ppt \
@@ -478,9 +487,10 @@ sudo chmod -R g+rX /opt/app/okppt-ppt/apps/web/dist
 ### 11.1 Cloudflare
 
 1. DNS 里 `ppt.okppt.cc` 的 A 记录指向这台服务器的公网 IP，代理状态 **Proxied（橙色云）**；
-2. SSL/TLS 模式：
-   - 使用 Cloudflare Origin Certificate：**Full (strict)**；
-   - 使用自签证书：**Full**（不要用 Flexible，否则会重定向循环）；
+2. SSL/TLS 模式（**区域共用，先看 kejian 当前用什么**）：
+   - 现在就是 `Full`：保持 `Full`，Origin Certificate 也可用；
+   - 现在是 `Full (strict)`：确认 kejian 的源站证书也受 Cloudflare 信任，否则不要为了本站切 strict；
+   - 现在是 `Flexible`：不要直接切，先确认 kejian 回源方式，避免 301 循环；
 3. 开启 `Always Use HTTPS`；
 4. 最低 TLS 版本 1.2；
 5. 缓存规则：`/api/*` 绕过缓存，`/assets/*` 可缓存，HTML 不缓存。
@@ -538,15 +548,15 @@ timedatectl status | grep -E 'System clock|NTP'
 
 首次发布顺序：
 
-1. 备份旧库；
+1. 备份现有 Nginx 配置与 kejian 的 vhost（只备份，不改动）；
 2. 传代码、装依赖；
 3. 配 `.env`；
-4. 迁库与文件；
-5. 执行 `prisma migrate deploy`；
+4. 放新库快照与文件；
+5. 执行 `prisma migrate deploy`（快照已迁移时应为 no-op）；
 6. 构建；
-7. 启 API；
-8. 配 Nginx/证书；
-9. Cloudflare 切流量；
+7. 启新 API（3100）；
+8. 新增本站 Nginx/证书，不动 kejian；
+9. Cloudflare 将 `ppt.okppt.cc` 指向本机；
 10. 验收。
 
 回滚：
