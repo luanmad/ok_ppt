@@ -147,40 +147,89 @@ def export_pdf_powerpoint(src: Path, pdf: Path):
         pres.Close()
 
 
+def soffice_convert(soffice: str, src: Path, pdf: Path):
+    """调用 LibreOffice 把 src 转成 pdf；失败抛异常。"""
+    TMP_PDF.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='lo-out-', dir=str(TMP_PDF)) as out_dir:
+        profile = Path(out_dir) / 'profile'
+        cmd = [
+            soffice,
+            '--headless',
+            f'-env:UserInstallation={profile.as_uri()}',
+            '--convert-to',
+            'pdf',
+            '--outdir',
+            out_dir,
+            str(src),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+        targets = sorted(Path(out_dir).glob('*.pdf'))
+        if proc.returncode != 0 or not targets:
+            raise RuntimeError((proc.stderr or proc.stdout or 'LibreOffice 导出 PDF 失败').strip()[:300])
+        if pdf.exists():
+            pdf.unlink()
+        shutil.move(str(targets[0]), str(pdf))
+
+
+def repair_pptx(src: Path) -> Path | None:
+    """用 python-pptx 重存一份副本，修复 LibreOffice 无法解析的异常部件。
+
+    只在 .pptx 且安装 python-pptx 时可用；重存会丢弃少数不支持的对象（视觉基本不变）。
+    """
+    if src.suffix.lower() != '.pptx':
+        return None
+    try:
+        from pptx import Presentation
+    except Exception:
+        return None
+    out = TMP_PDF / f'{safe_name(src.stem)}-repaired-{int(time.time())}.pptx'
+    try:
+        TMP_PDF.mkdir(parents=True, exist_ok=True)
+        prs = Presentation(str(src))
+        prs.save(str(out))
+        return out if out.exists() and out.stat().st_size > 0 else None
+    except Exception:
+        try:
+            if out.exists():
+                out.unlink()
+        except OSError:
+            pass
+        return None
+
+
 def export_pdf(src: Path, pdf: Path):
-    """优先 LibreOffice；失败或无安装时回退 PowerPoint COM。"""
+    """导出 PDF：LibreOffice → python-pptx 修复后重试 → PowerPoint COM。"""
+    errors = []
     soffice = find_soffice()
     if soffice:
-        with tempfile.TemporaryDirectory(prefix='lo-out-', dir=str(TMP_PDF)) as out_dir:
-            profile = Path(out_dir) / 'profile'
-            cmd = [
-                soffice,
-                '--headless',
-                f'-env:UserInstallation={profile.as_uri()}',
-                '--convert-to',
-                'pdf',
-                '--outdir',
-                out_dir,
-                str(src),
-            ]
+        try:
+            soffice_convert(soffice, src, pdf)
+            return
+        except Exception as e:
+            errors.append(f'LibreOffice: {e}')
+
+        # LibreOffice 打不开时，常见原因是原件里有异常部件；重存一份副本再试
+        fixed = repair_pptx(src)
+        if fixed:
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
-                targets = sorted(Path(out_dir).glob('*.pdf'))
-                if proc.returncode != 0 or not targets:
-                    raise RuntimeError((proc.stderr or proc.stdout or 'LibreOffice 导出 PDF 失败').strip()[:300])
-                if pdf.exists():
-                    pdf.unlink()
-                shutil.move(str(targets[0]), str(pdf))
+                soffice_convert(soffice, fixed, pdf)
                 return
             except Exception as e:
-                # 保留 LibreOffice 的错误，若本机有 PowerPoint 再尝试一次
-                last_error = e
+                errors.append(f'LibreOffice(重存副本): {e}')
+            finally:
+                try:
+                    fixed.unlink()
+                except OSError:
+                    pass
     else:
-        last_error = RuntimeError('未找到 LibreOffice')
+        errors.append('未找到 LibreOffice')
+
     try:
         export_pdf_powerpoint(src, pdf)
-    except Exception:
-        raise last_error
+        return
+    except Exception as e:
+        errors.append(f'PowerPoint: {e}')
+    raise RuntimeError(' | '.join(errors)[:300])
 
 
 def render(pdf: Path, out_dir: Path, width: int, max_pages: int, quality: int, on_page=None):
